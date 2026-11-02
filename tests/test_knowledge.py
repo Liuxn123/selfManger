@@ -469,7 +469,7 @@ class KnowledgeIndexTests(unittest.TestCase):
         resources = self.index.project_resources("P-TEST-001", errors)
 
         self.assertEqual([resource["name"] for resource in resources], ["关联资料"])
-        self.assertEqual(errors, ["知识库关联元数据异常（JSONDecodeError）"])
+        self.assertEqual(errors, ["知识库有 1 条关联元数据异常，已跳过（JSONDecodeError）"])
 
     def test_legacy_workbench_catalog_partial_failure_can_be_repaired_and_retried(self):
         source_root = self.root / "workbench-retry"

@@ -228,6 +228,8 @@ class KnowledgeIndex(ResourceBundles, PortableResources):
         if not project_id:
             return []
         results = []
+        invalid_records = 0
+        invalid_types = set()
         with self.store.connect() as db:
             rows = db.execute(
                 "SELECT relative_path FROM knowledge_metadata WHERE root_id=? ORDER BY relative_path",
@@ -240,7 +242,8 @@ class KnowledgeIndex(ResourceBundles, PortableResources):
                 except (UserError, TypeError, ValueError) as exc:
                     if errors is None:
                         raise
-                    errors.append(f"知识库关联元数据异常（{type(exc).__name__}）")
+                    invalid_records += 1
+                    invalid_types.add(type(exc).__name__)
                     continue
                 if project_id not in record.get("projects", []):
                     continue
@@ -258,6 +261,9 @@ class KnowledgeIndex(ResourceBundles, PortableResources):
                     "relative": relative,
                     "name": record.get("title") or display_path.stem or display_path.name,
                 })
+        if invalid_records and errors is not None:
+            types = "、".join(sorted(invalid_types))
+            errors.append(f"知识库有 {invalid_records} 条关联元数据异常，已跳过（{types}）")
         return results
 
     def import_legacy_catalog(self, source_root, context=None) -> dict:

@@ -1,8 +1,8 @@
 """Project task edits use shared SQLite records."""
+import sqlite3
+import unittest
 from pathlib import Path
 from unittest.mock import patch
-import unittest
-import sqlite3
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
@@ -120,7 +120,8 @@ class ProjectTaskInteractionTests(unittest.TestCase):
 
         self.assertEqual([item["name"] for item in report["knowledge_resources"]], ["关联资料"])
         self.assertEqual(report["linked_tasks"], [])
-        self.assertTrue(any("知识库关联元数据异常（JSONDecodeError）" in error for error in report["errors"]))
+        self.assertTrue(any("知识库有 1 条关联元数据异常，已跳过（JSONDecodeError）" in error
+                            for error in report["errors"]))
         self.assertTrue(any("关联行动读取失败（DatabaseError）" in error for error in report["errors"]))
         self.assertNotIn("error", report["documents"][0])
 
