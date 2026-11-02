@@ -31,9 +31,11 @@ class ProjectDetailReader:
         notes_root = knowledge_root(self.store)
         if notes_root is not None:
             try:
-                library_items = KnowledgeIndex(self.store, notes_root).project_resources(identity)
-            except (UserError, OSError) as exc:
-                errors.append("知识库：" + str(exc))
+                knowledge_errors = []
+                library_items = KnowledgeIndex(self.store, notes_root).project_resources(identity, knowledge_errors)
+                errors.extend(knowledge_errors)
+            except Exception as exc:
+                errors.append(f"知识库关联读取失败（{type(exc).__name__}）")
 
         status_text = documents[0]["text"]
         try:
@@ -44,7 +46,11 @@ class ProjectDetailReader:
             status_text = ""
             details = project_context("", state)
         blocks = summaries(documents[2]["text"])
-        linked_tasks = ActionCenter(self.store).project_tasks(identity, str(workspace.root))
+        try:
+            linked_tasks = ActionCenter(self.store).project_tasks(identity, str(workspace.root))
+        except Exception as exc:
+            linked_tasks = []
+            errors.append(f"关联行动读取失败（{type(exc).__name__}）")
         snapshot = overview_snapshot(status_text, documents[2]["text"], blocks)
         snapshot = project_checklist_snapshot(snapshot, linked_tasks)
         context.checkpoint()

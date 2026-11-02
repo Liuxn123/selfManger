@@ -2,6 +2,7 @@
 from pathlib import Path
 from unittest.mock import patch
 import unittest
+import sqlite3
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
@@ -19,6 +20,7 @@ from selfManger.ui.plan_module_widgets import ProjectTaskStatusDialog
 from selfManger.ui.theme import setup_theme
 from selfManger.ui.task_dialog import UnifiedTaskDialog
 from selfManger.project_task_documents import _render
+from selfManger.project_details import ProjectDetailReader
 
 
 class ProjectTaskInteractionTests(unittest.TestCase):
@@ -93,6 +95,34 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         related = page.related_list.item(0)
         self.assertIn("关联资料", related.text())
         self.assertEqual(related.data(Qt.ItemDataRole.UserRole), ("knowledge", "02-知识/关联资料.md"))
+
+    def test_project_detail_survives_corrupt_knowledge_metadata_and_task_read_failure(self):
+        window, _page, workspace, project = self.seed()
+        vault = self.root / "knowledge-partial"
+        folder = vault / "02-知识"
+        folder.mkdir(parents=True)
+        (folder / "关联资料.md").write_text("# 关联资料\n", encoding="utf-8")
+        (folder / "损坏资料.md").write_text("# 损坏资料\n", encoding="utf-8")
+        window.store.set_setting("obsidian_vault_root", str(vault))
+        index = KnowledgeIndex(window.store, vault)
+        index.scan()
+        index.update_metadata("02-知识/关联资料.md", projects=[project])
+        index.update_metadata("02-知识/损坏资料.md", projects=[])
+        with window.store.connect() as db:
+            db.execute("UPDATE knowledge_metadata SET projects=? WHERE root_id=? AND relative_path=?",
+                       ("{invalid", index.root_id, "02-知识/损坏资料.md"))
+
+        with patch("selfManger.project_details.ActionCenter.project_tasks",
+                   side_effect=sqlite3.DatabaseError("injected query failure")):
+            report = ProjectDetailReader(window.store, workspace.root).read(
+                project, "active", ("agent/STATUS.md", "agent/TASKS.md", "agent/HANDOFF.md"),
+                TaskContext(), record_use=False)
+
+        self.assertEqual([item["name"] for item in report["knowledge_resources"]], ["关联资料"])
+        self.assertEqual(report["linked_tasks"], [])
+        self.assertTrue(any("知识库关联元数据异常（JSONDecodeError）" in error for error in report["errors"]))
+        self.assertTrue(any("关联行动读取失败（DatabaseError）" in error for error in report["errors"]))
+        self.assertNotIn("error", report["documents"][0])
 
     def test_active_actions_order_status_delete_and_restart(self):
         window, page, workspace, project = self.seed()

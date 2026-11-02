@@ -453,6 +453,24 @@ class KnowledgeIndexTests(unittest.TestCase):
         self.assertEqual(self.index.read_record(key)["summary"], "原用途")
         self.assertEqual(source.read_text(encoding="utf-8"), original.replace("原用途", "外部后来修改"))
 
+    def test_project_resources_skip_and_report_corrupt_unrelated_metadata(self):
+        folder = self.vault / "02-知识"
+        folder.mkdir()
+        (folder / "关联资料.md").write_text("# 关联资料\n", encoding="utf-8")
+        (folder / "损坏资料.md").write_text("# 损坏资料\n", encoding="utf-8")
+        self.index.scan()
+        self.index.update_metadata("02-知识/关联资料.md", projects=["P-TEST-001"])
+        self.index.update_metadata("02-知识/损坏资料.md", projects=[])
+        with self.index.store.connect() as db:
+            db.execute("UPDATE knowledge_metadata SET projects=? WHERE root_id=? AND relative_path=?",
+                       ("{invalid", self.index.root_id, "02-知识/损坏资料.md"))
+
+        errors = []
+        resources = self.index.project_resources("P-TEST-001", errors)
+
+        self.assertEqual([resource["name"] for resource in resources], ["关联资料"])
+        self.assertEqual(errors, ["知识库关联元数据异常（JSONDecodeError）"])
+
     def test_legacy_workbench_catalog_partial_failure_can_be_repaired_and_retried(self):
         source_root = self.root / "workbench-retry"
         resource_root = source_root / "资源"

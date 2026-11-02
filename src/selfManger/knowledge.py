@@ -223,7 +223,7 @@ class KnowledgeIndex(ResourceBundles, PortableResources):
             raise UserError("路径必须位于知识库根目录内。")
         return resolved.relative_to(self.root.resolve()).as_posix()
 
-    def project_resources(self, project_id: str) -> list[dict]:
+    def project_resources(self, project_id: str, errors: list[str] | None = None) -> list[dict]:
         """Read project-linked labels from the SQLite index without rescanning the Vault."""
         if not project_id:
             return []
@@ -235,7 +235,13 @@ class KnowledgeIndex(ResourceBundles, PortableResources):
             ).fetchall()
             for row in rows:
                 relative = row[0]
-                record = self._read_record_db(db, relative)
+                try:
+                    record = self._read_record_db(db, relative)
+                except (UserError, TypeError, ValueError) as exc:
+                    if errors is None:
+                        raise
+                    errors.append(f"知识库关联元数据异常（{type(exc).__name__}）")
+                    continue
                 if project_id not in record.get("projects", []):
                     continue
                 if relative.startswith("external:"):
