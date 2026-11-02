@@ -215,8 +215,8 @@ class ItemDialog(QDialog):
 
 
 class ActionPage(QWidget):
-    VIEWS = (("快速新建", "quick-create", 9), ("每日计划", "today", 8),
-             ("长期计划", "plans", 13), ("周期计划", "recurring", 8),
+    VIEWS = (("每日计划", "today", 8), ("长期计划", "plans", 13),
+             ("周期计划", "recurring", 8),
              ("周月复盘", "review", 9), ("项目计划", "project-plans", 3))
 
     def __init__(self, window, today_page=None):
@@ -226,7 +226,7 @@ class ActionPage(QWidget):
         self.service = ActionCenter(window.store)
         self.closed = self.loading = self.pending_refresh = self.saving = False
         self.plans, self.projects, self.templates, self.rows, self.all_rows, self.rules, self.reviews = [], [], [], [], [], {}, []
-        self.view, self.plan_id, self.editor = "quick-create", None, None
+        self.view, self.plan_id, self.editor = "today", None, None
         self.review_edit_record = None
         self.quick_edit_record = None
         self.return_after_quick_create = None
@@ -893,10 +893,11 @@ class ActionPage(QWidget):
         weekly, monthly = self.review_targets()
         week_start, week_end, _ = weekly
         month_start, month_end, _ = monthly
-        week = self.service.review_period_summary(week_start, week_end, self.period_rows, self.plans)
-        month = self.service.review_period_summary(month_start, month_end, self.period_rows, self.plans)
+        review_rows = [row for row in self.period_rows if not row.get("repeat")]
+        week = self.service.review_period_summary(week_start, week_end, review_rows, self.plans)
+        month = self.service.review_period_summary(month_start, month_end, review_rows, self.plans)
         interval = self.service.review_period_summary(min(week_start, month_start), max(week_end, month_end),
-                                                      self.period_rows, self.plans)
+                                                      review_rows, self.plans)
         overdue_count = sum(row["overdue"] for row in self.rows)
         lines = [
             f"本周（{week_start:%m-%d} ~ {week_end:%m-%d}）：完成 {week['done']} / {week['total']}"
@@ -905,7 +906,7 @@ class ActionPage(QWidget):
             + (f"，完成率 {month['done'] * 100 // month['total']}%" if month["total"] else ""),
             f"逾期未完成：{overdue_count} 项" + ("，建议重新安排日期" if overdue_count else ""),
         ]
-        lines.append("本周与本月安排（周期计划按每次打卡统计）")
+        lines.append("本周与本月安排")
         for row in interval["rows"]:
             lines.append(f"{'✓' if row['done'] else '○'} {row['occurrence_day']} · {row['title']}")
         if interval["plans"]:
