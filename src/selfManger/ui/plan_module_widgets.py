@@ -277,7 +277,8 @@ class ReviewOverview(QWidget):
                 widget.deleteLater()
         weekly, monthly = self.page.review_targets()
         start, end, key = weekly if self.mode == "weekly" else monthly
-        summary = self.page.service.review_period_summary(start, end, self.page.period_rows, self.page.plans)
+        review_rows = [row for row in self.page.period_rows if not row.get("repeat")]
+        summary = self.page.service.review_period_summary(start, end, review_rows, self.page.plans)
         rows = summary["rows"]
         self.summary.set_values((("已完成 / 安排", f"{summary['done']} / {summary['total']}"),
             ("完成率", f"{summary['done'] * 100 // summary['total']}%" if summary["total"] else "—"),
@@ -285,7 +286,7 @@ class ReviewOverview(QWidget):
         existing = next((review for review in self.page.reviews if review["period_key"] == key), None)
         self.write_button.setText("编辑本期复盘" if existing else "撰写本期复盘")
         content = self.section("本周安排" if self.mode == "weekly" else "本月安排",
-            f"{start:%Y-%m-%d}  —  {end:%Y-%m-%d} · 周期计划按每次打卡统计")
+            f"{start:%Y-%m-%d}  —  {end:%Y-%m-%d}")
         if not rows:
             content.addWidget(label("这个区间还没有安排。你仍然可以撰写复盘，记录收获与下一步。"))
         for row in rows if self.expanded else rows[:8]:

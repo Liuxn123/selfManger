@@ -326,7 +326,7 @@ class ActionPageTests(unittest.TestCase):
         page = window.planning_page
         window.navigation.setCurrentRow(window.PLAN)
         self.settle(window)
-        self.assertEqual(page.view, "quick-create")
+        self.assertEqual(page.view, "today")
         page.select_view("today")
         self.settle(window)
         self.assertFalse(page.drawer.isVisible())
@@ -485,15 +485,11 @@ class ActionPageTests(unittest.TestCase):
         page.review_overview.select_mode("monthly")
         self.assertEqual(page.review_overview.summary.values[0][1].text(), "0 / 2")
 
-    def test_quick_new_opens_peer_markdown_editor(self):
+    def test_plan_navigation_omits_quick_create_entry(self):
         window = self.make_window()
         page = window.planning_page
         window.navigation.setCurrentRow(window.PLAN)
         self.settle(window)
-        page.select_view("review")
-        self.settle(window)
-        page.start_quick()
-        self.settle(window)
-        self.assertEqual(page.view, "quick-create")
-        self.assertTrue(page.quick_create.title_input.isEnabled())
-        self.assertTrue(page.quick_create.body.toPlainText())
+        self.assertEqual(page.view, "today")
+        self.assertNotIn("quick-create", [key for _title, key, _icon in page.VIEWS])
+        self.assertEqual(page.navigation.currentItem().text(), "每日计划")

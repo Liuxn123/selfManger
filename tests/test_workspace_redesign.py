@@ -55,7 +55,7 @@ class WorkspaceRedesignTests(unittest.TestCase):
         window = self.make_window()
         page = window.planning_page
         window.navigation.setCurrentRow(window.PLAN)
-        self.assertEqual(page.view, "quick-create")
+        self.assertEqual(page.view, "today")
         future = date.today() + timedelta(days=4)
         plan = page.service.save_plan({"title": "完成学习目标", "due_date": future.isoformat()})
         page.service.save_action({"title": "阅读资料", "goal_id": plan["id"], "due_date": future.isoformat()})

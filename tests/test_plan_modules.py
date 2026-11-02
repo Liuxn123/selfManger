@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QLabel, QMessageBox
 
 from tests.support import cleanup_ui_test, evidence_root, start_visual_timing, visual
 from tests import test_action_center as fixture
@@ -61,11 +61,12 @@ class PlanModuleTests(unittest.TestCase):
         self.settle(page.window)
         self.assertEqual((page.view, page.day, page.search.text()), (view, day, query))
 
-    def test_six_peer_entries_and_category_creation_returns_to_origin(self):
+    def test_category_entries_and_creation_returns_to_origin(self):
         window, page = self.open_page()
         self.assertEqual([title for title, _, _ in page.VIEWS],
-                         ["快速新建", "每日计划", "长期计划", "周期计划", "周月复盘", "项目计划"])
-        self.assertEqual(page.view, "quick-create")
+                         ["每日计划", "长期计划", "周期计划", "周月复盘", "项目计划"])
+        self.assertEqual(page.view, "today")
+        self.assertEqual(page.navigation.currentItem().text(), "每日计划")
         for view, kind in (("today", "daily"), ("plans", "longterm"), ("recurring", "recurring")):
             page.select_view(view)
             self.settle(window)
@@ -202,6 +203,23 @@ class PlanModuleTests(unittest.TestCase):
         page.begin_quick_create("recurring")
         self.assertNotIn("保存的正文", page.quick_create.body.toPlainText())
 
+    def test_weekly_and_monthly_review_hide_recurring_occurrences(self):
+        window, page = self.open_page()
+        today = date.today()
+        page.service.save_action({"title": "普通日程", "due_date": today.isoformat()})
+        page.service.save_action({"title": "每日周期事项", "repeat": "daily", "due_date": today.isoformat()})
+        page.select_view("review")
+        page.set_day(today)
+        self.settle(window)
+
+        for mode in ("weekly", "monthly"):
+            page.review_overview.select_mode(mode)
+            self.settle(window)
+            texts = {widget.text() for widget in page.review_overview.sections.findChildren(QLabel)}
+            self.assertIn("普通日程", texts)
+            self.assertNotIn("每日周期事项", texts)
+            self.assertEqual(page.review_overview.summary.values[0][1].text(), "0 / 1")
+
     @visual
     def test_render_all_modules_at_two_sizes_in_light_and_dark(self):
         timer = start_visual_timing(self)
@@ -218,9 +236,6 @@ class PlanModuleTests(unittest.TestCase):
                     timer.run("settle", self.settle, window)
                     self.assertTrue(page.navigation.isVisible())
                     self.assertTrue(page.main.isVisible())
-                    if view == "quick-create":
-                        self.assertGreaterEqual(page.quick_create.kind.width(), 120)
-                        self.assertGreaterEqual(page.quick_create.date.width(), 125)
                     timer.capture(window, evidence / f"{view}-{mode}-{width}.png")
 
     def test_unsaved_markdown_is_retained_when_replacement_is_cancelled(self):
