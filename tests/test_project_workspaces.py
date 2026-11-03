@@ -48,6 +48,33 @@ class ProjectWorkspaceTests(unittest.TestCase):
                     self.workspace.registry()
         self.workspace.registry_path.write_text(json.dumps(valid), encoding="utf-8")
 
+    def test_legacy_document_scope_keeps_safe_custom_subdirectories_loadable(self):
+        project = self.workspace.create("旧入口项目", "保留历史登记", False, self.context)
+        data = self.workspace.registry()
+        item = next(row for row in data["projects"] if row["id"] == project["project_id"])
+        item.update(vault_entry="myself/03-项目/旧入口项目", vault_scope="documents",
+                    vault_subdirs=["agent", "项目资料"])
+        self.workspace.save_registry(data, self.workspace.read(self.workspace.registry_path))
+
+        loaded = self.workspace.registry()
+        legacy = next(row for row in loaded["projects"] if row["id"] == project["project_id"])
+        self.assertEqual(self.workspace._document_subdirs(legacy), ("agent", "项目资料"))
+        self.assertIn("当前状态", self.workspace._document_entry_readme(legacy))
+        self.assertNotIn("任务/项目任务.md", self.workspace._document_entry_readme(legacy))
+
+    def test_legacy_document_scope_without_agent_directory_remains_readable(self):
+        project = self.workspace.create("旧资料入口", "没有 Agent 联接", False, self.context)
+        data = self.workspace.registry()
+        item = next(row for row in data["projects"] if row["id"] == project["project_id"])
+        item.update(vault_entry="myself/03-项目/旧资料入口", vault_scope="documents",
+                    vault_subdirs=["项目资料"])
+        self.workspace.save_registry(data, self.workspace.read(self.workspace.registry_path))
+
+        loaded = self.workspace.registry()
+        legacy = next(row for row in loaded["projects"] if row["id"] == project["project_id"])
+        self.assertEqual(self.workspace._document_subdirs(legacy), ("项目资料",))
+        self.assertNotIn("agent/STATUS.md", self.workspace._document_entry_readme(legacy))
+
     def test_create_uses_one_status_task_log_source_and_never_reinitializes_existing(self):
         project = self.create()
         directory = Path(project["directory"])

@@ -120,7 +120,9 @@ def save_template(path: Path, value: dict) -> Path:
 def validate_selection(value: dict | None, *, check_sources=False) -> dict:
     if value is None:
         value = {"template": copy.deepcopy(BUILTIN_TEMPLATES[0])}
-    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "project_type", "technology_stack", "vault_subdirs"}:
+    if not isinstance(value, dict) or set(value) - {
+            "template", "rules", "skills", "project_type", "technology_stack", "vault_subdirs",
+            "project_profile", "project_directories"}:
         raise UserError("项目初始化选择格式无效。")
     template = validate_template(value.get("template", BUILTIN_TEMPLATES[0]))
     rules = _text(value.get("rules", template["rules"]), "开发规范")

@@ -21,14 +21,14 @@ from .naming import temporary_path
 from .runtime import TaskContext
 from .project_prompts import AGENT_WORKFLOW, prompt_document
 from .project_initialization import (validate_selection, initialization_files,
-                                    MANAGEMENT_DIRECTORIES, VAULT_DIRECTORIES)
+                                    MANAGEMENT_DIRECTORIES)
 from .project_skill_copies import prepare_skill_copies, copy_project_skills
 
 STATES = {"candidate": "待开展", "active": "进行中", "paused": "暂停", "completed": "已完成", "archived": "已归档"}
 MANAGEMENT_FILES = ("README.md", "AGENTS.md", "agent/README.md", "agent/STATUS.md", "agent/TASKS.md",
                     "CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md",
-                    "agent/HANDOFF.md", "agent/MILESTONES.md", "agent/PROMPTS.md",
-                    "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md")
+                    "agent/HANDOFF.md", "agent/MILESTONES.md", "agent/PROMPTS.md")
+LEGACY_MANAGEMENT_FILES = ("agent/TASKS-AI.md", "agent/TASKS-MANUAL.md")
 OPTIONAL_MANAGEMENT_FILES = {"CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md", "agent/MILESTONES.md", "agent/PROMPTS.md"}
 DEFAULT_VAULT_SUBDIRS = MANAGEMENT_DIRECTORIES
 
@@ -911,8 +911,10 @@ class ProjectWorkspace:
     def _document_subdirs(item: dict) -> tuple[str, ...]:
         subdirs = item.get("vault_subdirs")
         if (not isinstance(subdirs, list) or not subdirs
-                or any(not isinstance(name, str) or name not in VAULT_DIRECTORIES for name in subdirs)
-                or "agent" not in subdirs or len(set(subdirs)) != len(subdirs)):
+                or any(not isinstance(name, str) or not name or name.startswith(".")
+                       or name.endswith((".", " ")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+                       for name in subdirs)
+                or len({name.casefold() for name in subdirs}) != len(subdirs)):
             raise UserError("项目文档子目录登记无效。")
         return tuple(subdirs)
 
@@ -941,12 +943,14 @@ class ProjectWorkspace:
 
     def _document_entry_readme(self, item: dict) -> str:
         name = item["name"]
+        subdirs = self._document_subdirs(item)
         lines = ["---", "title: " + json.dumps(name + " 项目入口", ensure_ascii=False),
                  "created: " + today(), "type: project-navigation", "project_id: " + item["id"],
-                 "tags: [project, navigation]", "---", "", "# " + name, "",
-                 "- [当前状态](agent/STATUS.md)", "- [Agent 协作任务](agent/TASKS.md)",
-                 "- [里程碑](agent/MILESTONES.md)", ""]
-        if "任务" in self._document_subdirs(item):
+                 "tags: [project, navigation]", "---", "", "# " + name, ""]
+        if "agent" in subdirs:
+            lines.extend(["- [当前状态](agent/STATUS.md)", "- [Agent 协作任务](agent/TASKS.md)",
+                          "- [里程碑](agent/MILESTONES.md)", ""])
+        if "任务" in subdirs:
             lines.extend(["- [项目任务清单 SQLite 备份](任务/项目任务.md)", "",
                           "计划和待办以主 SQLite 为准；项目任务 Markdown 是应用生成的备份，不要手工编辑。", ""])
         lines.extend(["展开已接入的笔记、任务、文档和 agent 目录即可查看同一份项目文件。", "",

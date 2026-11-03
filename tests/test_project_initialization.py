@@ -119,6 +119,15 @@ class InitializationTests(unittest.TestCase):
         with self.assertRaises(UserError):
             validate_selection({"vault_subdirs": ["agent", "src"]})
 
+    def test_validated_selection_can_be_validated_again_by_project_service(self):
+        selection = validate_selection({"project_type": "Python", "vault_subdirs": ["agent", "任务"]})
+        validated_again = validate_selection(selection)
+        self.assertEqual(validated_again["project_profile"], "code")
+        self.assertEqual(validated_again["project_directories"], ["src", "tests", "scripts"])
+        result = self.workspace.create("规范化配置项目", "向服务传递向导配置", False, self.context,
+                                       "normalized", selection)
+        self.assertTrue((Path(result["directory"]) / "src").is_dir())
+
     def test_invalid_template_paths_are_rejected_before_number_reservation(self):
         bad_paths = ["../outside.md", "/absolute.md", "C:/outside.md", "agent/STATUS.md",
                      "AGENTS.md", "README.md", ".selfManger/config.json", ".git/config", ".agents/skills/x", ".claude/skills/x",
