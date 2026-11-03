@@ -25,8 +25,9 @@ from .project_skill_copies import prepare_skill_copies, copy_project_skills
 
 STATES = {"candidate": "待开展", "active": "进行中", "paused": "暂停", "completed": "已完成", "archived": "已归档"}
 MANAGEMENT_FILES = ("README.md", "AGENTS.md", "agent/README.md", "agent/STATUS.md", "agent/TASKS.md",
-                    "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md", "agent/HANDOFF.md", "agent/MILESTONES.md", "agent/PROMPTS.md")
-OPTIONAL_MANAGEMENT_FILES = {"agent/TASKS-AI.md", "agent/TASKS-MANUAL.md", "agent/MILESTONES.md", "agent/PROMPTS.md"}
+                    "CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md", "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md",
+                    "agent/HANDOFF.md", "agent/MILESTONES.md", "agent/PROMPTS.md")
+OPTIONAL_MANAGEMENT_FILES = {"CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md", "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md", "agent/MILESTONES.md", "agent/PROMPTS.md"}
 DEFAULT_VAULT_SUBDIRS = ("agent", "笔记", "文档")
 
 
@@ -552,6 +553,11 @@ class ProjectWorkspace:
         for relative in relatives:
             context.checkpoint()
             try:
+                if relative in OPTIONAL_MANAGEMENT_FILES:
+                    optional_path = self.path(item["path"] + "/" + relative)
+                    if not optional_path.exists():
+                        documents.append({"text": "", "path": str(optional_path), "exists": False})
+                        continue
                 documents.append(self.document(identity, relative))
             except (UserError, OSError) as exc:
                 documents.append({"text": "", "path": str(self.path(item["path"] + "/" + relative)),
@@ -1080,7 +1086,7 @@ class ProjectWorkspace:
             observed = self.read(self.registry_path)
             target = self.path(relative)
             target.mkdir()
-            for filename in ("README.md", "STATUS.md", "TASKS.md", "HANDOFF.md", "MILESTONES.md", "AGENTS.md", "PROMPTS.md"):
+            for filename in ("README.md", "STATUS.md", "TASKS.md", "HANDOFF.md", "MILESTONES.md", "PROJECT.md", "MEMORY.md", "AGENTS.md", "CLAUDE.md", "PROMPTS.md"):
                 existing = self.path("agent/templates/" + filename)
                 text = self.read(existing) if existing.is_file() else default_template(filename)
                 if filename == "AGENTS.md" and not any(heading in text for heading in (
@@ -1088,7 +1094,12 @@ class ProjectWorkspace:
                     text = text.rstrip() + "\n\n" + AGENT_WORKFLOW
                 if filename == "README.md" and "PROMPTS.md" not in text:
                     text = text.rstrip() + "\n\nAI 首次初始化或接手时使用 [AI 提示词](PROMPTS.md)；每次实质任务按项目规则汇报并更新状态、任务与交接。\n"
-                for key, value in {"NAME": name, "DATE": today(), "ID": identity, "STATE": "active", "GOAL": goal, "PATH": str(target), "VAULT": str(self.root / entry) if entry else "无（只保留索引）", "WORKSPACE": str(self.root)}.items():
+                if filename == "README.md" and "agent/PROJECT.md" not in text:
+                    text = text.rstrip() + "\n\n稳定背景：[项目上下文](PROJECT.md) · [长期记忆](MEMORY.md)；阶段状态与进度以 STATUS 为准。\n"
+                for key, value in {"NAME": name, "DATE": today(), "ID": identity, "STATE": "active", "GOAL": goal,
+                                   "PATH": str(target), "VAULT": str(self.root / entry) if entry else "无（只保留索引）",
+                                   "WORKSPACE": str(self.root), "PROJECT_TYPE": selection["project_type"],
+                                   "TECHNOLOGY_STACK": selection["technology_stack"]}.items():
                     text = text.replace("{{" + key + "}}", value)
                 if not entry and filename in {"AGENTS.md", "HANDOFF.md", "MILESTONES.md"}:
                     text += "\n本次入口策略：仅索引；未建立 Obsidian 联接。\n"
@@ -1096,14 +1107,17 @@ class ProjectWorkspace:
                     text += initialization_rules
                 if filename == "HANDOFF.md":
                     text += ("\n- 初始化模板：" + selection["template"]["name"]
-                             + f"；Skills {len(selection['skills'])} 项复制到项目，知识资源 {len(selection['knowledge'])} 项保留引用。"
-                             + "选择见 `.selfManger/config.json`；Agent 加载效果尚未验证。\n")
-                self.write(target / (filename if filename == "AGENTS.md" else "agent/" + filename), text)
+                             + f"；Skills {len(selection['skills'])} 项安装到 Codex 与 Claude Code 项目级发现目录，知识资源 {len(selection['knowledge'])} 项保留引用。"
+                             + "选择见 `.selfManger/config.json`；实际 Agent 会话加载效果尚未实测。\n")
+                if filename == "CLAUDE.md":
+                    self.write(target / filename, text)
+                else:
+                    self.write(target / (filename if filename == "AGENTS.md" else "agent/" + filename), text)
             for relative_file, content in extra_files.items():
                 context.checkpoint()
                 self.write(target / relative_file, content)
             copy_project_skills(skill_plans, self, target, context)
-            self.write(target / "README.md", f"# {name}\n\n编号：{identity}\n\n[接续入口](agent/README.md) · [状态](agent/STATUS.md) · [任务](agent/TASKS.md) · [日志与交接](agent/HANDOFF.md)\n")
+            self.write(target / "README.md", f"# {name}\n\n编号：{identity}\n\n[Agent 接续入口](agent/README.md) · [项目上下文](agent/PROJECT.md) · [长期记忆](agent/MEMORY.md) · [状态](agent/STATUS.md) · [任务](agent/TASKS.md) · [交接](agent/HANDOFF.md)\n")
             item = {"id": identity, "name": name, "path": relative, "vault_entry": entry, "legacy": False, "link_policy": ("junction" if os.name == "nt" else "symlink") if entry else "plain-text"}
             if entry:
                 item.update(vault_scope="documents", vault_subdirs=list(DEFAULT_VAULT_SUBDIRS))
@@ -1279,8 +1293,8 @@ class ProjectWorkspace:
         return {"project_id": identity, "saved": True, "path": str(path)}
 
     def save_document(self, identity: str, relative: str, text: str, original: str, context: TaskContext) -> dict:
-        if relative not in {"agent/STATUS.md", "agent/TASKS.md"} or len(text) > 100_000:
-            raise UserError("只允许编辑当前状态和任务入口，内容不超过 100000 字符。")
+        if relative not in {"agent/STATUS.md", "agent/TASKS.md", "agent/PROJECT.md", "agent/MEMORY.md"} or len(text) > 100_000:
+            raise UserError("只允许编辑状态、任务入口、项目上下文和长期记忆，内容不超过 100000 字符。")
         with self.lock("Edit"):
             item = self.project(identity)
             if lifecycle_state(self.read(self.path(item["path"] + "/agent/STATUS.md"))) == "archived":
@@ -1290,9 +1304,40 @@ class ProjectWorkspace:
             if relative == "agent/STATUS.md" and field(text, "status") not in set(STATES) - {"archived"}:
                 raise UserError("归档请使用归档按钮；其他状态为 candidate/active/paused/completed。")
             self.index_outputs(self.registry())
-            self.write(self.path(item["path"] + "/" + relative), text, original)
+            target = self.path(item["path"] + "/" + relative)
+            if not target.exists() and relative in {"agent/PROJECT.md", "agent/MEMORY.md"} and not original:
+                self.write(target, text)
+            else:
+                self.write(target, text, original)
             self.update_indexes(self.registry())
         return {"project_id": identity, "saved": True}
+
+    def ensure_agent_framework(self, identity: str, context: TaskContext) -> dict:
+        """Add only missing portable context files; never replace existing project content."""
+        with self.lock("Initialize"):
+            item = self.project(identity)
+            directory = self.path(item["path"])
+            if lifecycle_state(self.read(directory / "agent/STATUS.md")) == "archived":
+                raise UserError("请先重新启用归档项目。")
+            created = []
+            for relative in ("AGENTS.md", "CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md"):
+                context.checkpoint()
+                target = directory / relative
+                if target.exists():
+                    continue
+                template_name = relative.removeprefix("agent/")
+                source = self.path("agent/templates/" + template_name)
+                text = self.read(source) if source.is_file() else default_template(template_name)
+                for key, value in {"ID": item["id"], "NAME": item["name"], "PATH": str(directory),
+                                   "VAULT": str(self.root / item["vault_entry"]) if item.get("vault_entry") else "无（只保留索引）",
+                                   "GOAL": "待补充", "DATE": today(), "STATE": field(self.read(directory / "agent/STATUS.md"), "status") or "active",
+                                   "PROJECT_TYPE": "待补充", "TECHNOLOGY_STACK": "待补充"}.items():
+                    text = text.replace("{{" + key + "}}", value)
+                if relative == "AGENTS.md":
+                    text += "\n" + AGENT_WORKFLOW
+                self.write(target, text)
+                created.append(relative)
+        return {"project_id": identity, "created": created}
 
     def manifest(self, source: Path, context: TaskContext) -> dict:
         records = {}
@@ -1326,10 +1371,16 @@ class ProjectWorkspace:
         """Keep legacy callers from moving a project directory."""
         raise UserError("项目归档只切换 STATUS 状态，不支持移动目录。")
 def default_template(filename: str) -> str:
+    if filename == "CLAUDE.md":
+        return "# {{NAME}} 项目 Agent 入口\n\n本项目公共规则与协作上下文见 [AGENTS.md](AGENTS.md)。\n\n@AGENTS.md\n@agent/PROJECT.md\n@agent/MEMORY.md\n@agent/STATUS.md\n@agent/HANDOFF.md\n"
+    if filename == "PROJECT.md":
+        return "---\ntitle: \"{{NAME}} 项目上下文\"\nproject_id: {{ID}}\ntype: project-context\n---\n\n# {{NAME}} 项目上下文\n\n- 项目编号：{{ID}}\n- 项目目标：{{GOAL}}\n- 项目类型：{{PROJECT_TYPE}}\n- 技术栈：{{TECHNOLOGY_STACK}}\n- 完整路径：`{{PATH}}`\n\n## 目录与运行方式\n\n待补充；以仓库现有文件和实际验证为准。\n\n## 架构边界\n\n记录稳定事实和长期约束；阶段进度写入 `STATUS.md`，开发交接写入 `HANDOFF.md`。\n"
+    if filename == "MEMORY.md":
+        return "---\ntitle: \"{{NAME}} 长期记忆\"\nproject_id: {{ID}}\ntype: project-memory\n---\n\n# {{NAME}} 长期记忆\n\n只记录经过验证、会影响后续工作的决策与经验。当前进度写在 `STATUS.md`，逐次结果写在 `HANDOFF.md`。无新增稳定记忆时保持不变。\n"
     if filename == "PROMPTS.md":
         return prompt_document()
     if filename == "AGENTS.md":
-        return "# {{ID}} — {{NAME}} 项目规则\n\n- 当前完整目录：`{{PATH}}`。\n- Obsidian 入口：`{{VAULT}}`。\n- 先读 agent/README → STATUS → TASKS → HANDOFF 最近两条。\n- 项目之间隔离；保留原文与用户修改，不写凭据，不自动提交发布。\n- 状态以 STATUS 为准，任务以 TASKS 为准，日志追加 HANDOFF。\n"
+        return "# {{ID}} — {{NAME}} 项目规则\n\n- 当前完整目录：`{{PATH}}`。\n- Obsidian 入口：`{{VAULT}}`。\n- 先读 `agent/PROJECT.md`、`agent/MEMORY.md`、`agent/STATUS.md`、`agent/TASKS.md` 和 `agent/HANDOFF.md` 最近两条。\n- 项目之间隔离；保留原文与用户修改，不写凭据，不自动提交发布。\n- 状态以 STATUS 为准，任务以 TASKS 为准，日志追加 HANDOFF。\n"
     kinds = {"README.md": "project-agent-index", "STATUS.md": "project-status", "TASKS.md": "project-tasks", "HANDOFF.md": "project-handoff", "MILESTONES.md": "project-milestones"}
     front = "---\ntitle: \"{{NAME}} " + filename + "\"\ncreated: {{DATE}}\nupdated: {{DATE}}\nstatus: " + ("{{STATE}}" if filename == "STATUS.md" else "active") + "\ntype: " + kinds[filename] + "\nproject_id: {{ID}}\ntags: [project, agent]\n---\n\n"
     contents = {

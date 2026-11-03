@@ -60,6 +60,34 @@ class ProjectWorkspaceTests(unittest.TestCase):
         with self.assertRaises(UserError):
             self.workspace.initialize(self.context)
 
+    def test_existing_project_framework_repair_only_creates_missing_files(self):
+        project = self.create()
+        directory = Path(project["directory"])
+        (directory / "CLAUDE.md").write_text("# 用户自己的入口\n", encoding="utf-8")
+        (directory / "agent/MEMORY.md").unlink()
+        first = self.workspace.ensure_agent_framework(project["project_id"], self.context)
+        self.assertCountEqual(first["created"], ["agent/MEMORY.md"])
+        self.assertEqual((directory / "CLAUDE.md").read_text(encoding="utf-8"), "# 用户自己的入口\n")
+        before = (directory / "agent/MEMORY.md").read_bytes()
+        second = self.workspace.ensure_agent_framework(project["project_id"], self.context)
+        self.assertEqual(second["created"], [])
+        self.assertEqual((directory / "agent/MEMORY.md").read_bytes(), before)
+
+    def test_project_context_edit_uses_compare_and_swap(self):
+        project = self.create()
+        identity = project["project_id"]
+        path = Path(project["directory"]) / "agent/PROJECT.md"
+        original = path.read_text(encoding="utf-8")
+        updated = original + "\n## Verified note\n\nKeep this decision.\n"
+        result = self.workspace.save_document(identity, "agent/PROJECT.md", updated, original, self.context)
+        self.assertTrue(result["saved"])
+        self.assertEqual(path.read_text(encoding="utf-8"), updated)
+        with self.assertRaises(UserError):
+            self.workspace.save_document(identity, "agent/PROJECT.md", original, original, self.context)
+        path.unlink()
+        self.workspace.save_document(identity, "agent/PROJECT.md", updated, "", self.context)
+        self.assertEqual(path.read_text(encoding="utf-8"), updated)
+
     def test_project_detail_files_collects_read_errors_and_optional_milestones(self):
         project = self.create()
         identity = project["project_id"]

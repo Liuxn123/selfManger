@@ -25,7 +25,7 @@ def skill_destination(entry):
     devices = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
     if not name or name in {".", ".."} or name.endswith((".", " ")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.split(".")[0].casefold() in devices:
         raise UserError("Skill 目录名不能用于项目副本：" + entry["name"])
-    return ".selfManger/skills/" + name
+    return ".agents/skills/" + name
 
 
 def skill_inventory(source, context):
@@ -88,7 +88,9 @@ def prepare_skill_copies(entries, context):
         total += inventory["bytes"]
         if total > MAX_TOTAL_BYTES:
             raise UserError("所选 Skills 总大小超过 250 MB，请减少选择。")
-        plans.append({"source": entry["path"], "destination": destination, "inventory": inventory})
+        plans.append({"source": entry["path"], "destination": destination,
+                      "destinations": [destination, destination.replace(".agents/skills/", ".claude/skills/")],
+                      "inventory": inventory})
     return plans
 
 
@@ -100,31 +102,32 @@ def copy_project_skills(plans, workspace, project, context):
         expected = plan["inventory"]
         if skill_inventory(source, context) != expected:
             raise UserError("Skill 来源在创建前发生变化，请检查后重试。")
-        destination = workspace.path((project / plan["destination"]).relative_to(workspace.root).as_posix())
-        destination.mkdir(parents=True, exist_ok=False)
-        for relative in expected["directories"]:
-            target = workspace.path((destination / relative).relative_to(workspace.root).as_posix())
-            target.mkdir(parents=True, exist_ok=True)
-        for relative, record in expected["files"].items():
-            context.checkpoint()
-            path = source / relative
-            for ancestor in (path, *path.parents):
-                if _linked(ancestor):
-                    raise UserError("Skill 来源变成链接，已停止复制。")
-                if ancestor == source:
-                    break
-            target = workspace.path((destination / relative).relative_to(workspace.root).as_posix())
-            digest, count = hashlib.sha256(), 0
-            with path.open("rb") as original, target.open("xb") as output:
-                while chunk := original.read(1024 * 1024):
-                    context.checkpoint()
-                    count += len(chunk)
-                    if count > record["size"]:
-                        raise UserError("Skill 来源在复制期间变更，已停止。")
-                    output.write(chunk)
-                    digest.update(chunk)
-            if count != record["size"] or digest.hexdigest() != record["sha256"]:
-                raise UserError("Skill 副本与来源不一致，创建未完成；保留现场供检查。")
-            os.chmod(target, stat.S_IMODE(record["mode"]))
+        for relative_destination in plan.get("destinations", [plan["destination"]]):
+            destination = workspace.path((project / relative_destination).relative_to(workspace.root).as_posix())
+            destination.mkdir(parents=True, exist_ok=False)
+            for relative in expected["directories"]:
+                target = workspace.path((destination / relative).relative_to(workspace.root).as_posix())
+                target.mkdir(parents=True, exist_ok=True)
+            for relative, record in expected["files"].items():
+                context.checkpoint()
+                path = source / relative
+                for ancestor in (path, *path.parents):
+                    if _linked(ancestor):
+                        raise UserError("Skill 来源变成链接，已停止复制。")
+                    if ancestor == source:
+                        break
+                target = workspace.path((destination / relative).relative_to(workspace.root).as_posix())
+                digest, count = hashlib.sha256(), 0
+                with path.open("rb") as original, target.open("xb") as output:
+                    while chunk := original.read(1024 * 1024):
+                        context.checkpoint()
+                        count += len(chunk)
+                        if count > record["size"]:
+                            raise UserError("Skill 来源在复制期间变更，已停止。")
+                        output.write(chunk)
+                        digest.update(chunk)
+                if count != record["size"] or digest.hexdigest() != record["sha256"]:
+                    raise UserError("Skill 副本与来源不一致，创建未完成；保留现场供检查。")
+                os.chmod(target, stat.S_IMODE(record["mode"]))
         if skill_inventory(source, context) != expected:
             raise UserError("Skill 来源在复制期间变更，创建未完成；保留现场供检查。")

@@ -704,10 +704,13 @@ class ProjectPage(QWidget):
         self.documents.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.documents.tabBar().setUsesScrollButtons(True)
         self.views = []
-        self.document_paths = ["agent/STATUS.md", "agent/TASKS.md", "agent/HANDOFF.md"]
-        for name in ("当前状态", "任务入口", "日志与交接"):
-            view = QTextBrowser()
-            view.setOpenExternalLinks(True)
+        self.document_paths = ["agent/STATUS.md", "agent/TASKS.md", "agent/HANDOFF.md",
+                               "agent/PROJECT.md", "agent/MEMORY.md"]
+        self.project_context_originals = {}
+        for index, name in enumerate(("当前状态", "任务入口", "日志与交接", "项目上下文", "长期记忆")):
+            view = QTextEdit() if index >= 3 else QTextBrowser()
+            if isinstance(view, QTextBrowser):
+                view.setOpenExternalLinks(True)
             view.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
             text_option = QTextOption()
             text_option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -839,6 +842,18 @@ class ProjectPage(QWidget):
         self.project_docs.addTab(self.views[0], "当前状态")
         self.log_view = ProjectLogView(self.views[2])
         self.project_docs.addTab(self.log_view, "日志与交接")
+        self.ensure_agent_framework_button = QPushButton("补齐缺失的 Agent 入口文件")
+        self.ensure_agent_framework_button.clicked.connect(self.ensure_agent_framework)
+        self.project_docs.addTab(self._context_editor_page(3, "agent/PROJECT.md"), "项目上下文")
+        self.project_docs.addTab(self._context_editor_page(4, "agent/MEMORY.md"), "长期记忆")
+        entry_page = QWidget()
+        entry_layout = QVBoxLayout(entry_page)
+        entry_hint = QLabel("为已有项目非破坏性地补齐缺失的 AGENTS.md、CLAUDE.md、PROJECT.md 和 MEMORY.md。已有文件保持不变。")
+        entry_hint.setWordWrap(True)
+        entry_layout.addWidget(entry_hint)
+        entry_layout.addWidget(self.ensure_agent_framework_button, 0, Qt.AlignmentFlag.AlignLeft)
+        entry_layout.addStretch()
+        self.project_docs.addTab(entry_page, "Agent 入口")
         self.summary_view = QTextBrowser()
         self.summary_view.setOpenExternalLinks(True)
         self.project_docs.addTab(self.summary_view, "阶段总结")
@@ -852,6 +867,44 @@ class ProjectPage(QWidget):
         prompt_layout.addWidget(self.project_prompt_button, 0, Qt.AlignmentFlag.AlignLeft)
         prompt_layout.addStretch()
         self.project_docs.addTab(prompt_page, "AI 提示词")
+
+    def _context_editor_page(self, index, relative):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        hint = QLabel("只记录稳定项目背景或经过验证的长期经验；当前进度写在 STATUS，逐次交接写在 HANDOFF。保存会检查文件是否被外部修改。")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        toolbar = QHBoxLayout()
+        toolbar.addStretch()
+        button = QPushButton("保存")
+        button.clicked.connect(lambda: self.save_project_context(relative, self.views[index]))
+        toolbar.addWidget(button)
+        layout.addLayout(toolbar)
+        layout.addWidget(self.views[index], 1)
+        return page
+
+    def save_project_context(self, relative, editor):
+        item = self.selected()
+        if not item:
+            return
+        original = self.project_context_originals.get(relative, "")
+        text = editor.toPlainText()
+        def saved(_result):
+            self.project_context_originals[relative] = text
+            QMessageBox.information(self, "已保存", "项目 Agent 上下文已保存。")
+        self.submit("保存项目 Agent 上下文",
+                    lambda context: self.workspace().save_document(item["id"], relative, text, original, context),
+                    saved, persist_result=False)
+
+    def ensure_agent_framework(self):
+        item = self.selected()
+        if not item:
+            return
+        self.submit("补齐项目 Agent 入口",
+                    lambda context: self.workspace().ensure_agent_framework(item["id"], context),
+                    lambda result: (QMessageBox.information(self, "入口文件已检查",
+                        "新建：" + ("、".join(result["created"]) if result["created"] else "无缺失文件")), self.selection_changed()),
+                    persist_result=False)
 
     def _build_materials_page(self):
         project_material_page = QWidget()
@@ -1659,6 +1712,10 @@ class ProjectPage(QWidget):
         state_valid = bool(item and item.get("state") != "unknown")
         self.edit_project_info_button.setEnabled(enabled and not archived)
         self.project_prompt_button.setEnabled(enabled and not archived and state_valid)
+        if hasattr(self, "ensure_agent_framework_button"):
+            self.ensure_agent_framework_button.setEnabled(enabled and not archived and state_valid)
+        for context_view in getattr(self, "views", [])[3:5]:
+            context_view.setReadOnly(not (enabled and not archived and state_valid))
         current_tab = self.documents.currentWidget()
         has_obsidian_document = any(
             current_tab is page for page in (self.overview, self.task_page, self.milestones_page, self.project_docs)
@@ -1904,6 +1961,9 @@ class ProjectPage(QWidget):
                     view.setPlainText("这份文档暂时无法读取：" + self.document_errors[index] + "\n请打开项目文件夹检查；其他资料仍可查看。原文件未改动。")
                 elif index == 2:
                     self.log_view.set_text(document["text"])
+                elif index >= 3:
+                    self.project_context_originals[self.document_paths[index]] = document["text"]
+                    view.setPlainText(document["text"])
                 else:
                     view.setMarkdown(document["text"])
         # A dedicated read does not compete with the selected lifecycle task's resource identity.

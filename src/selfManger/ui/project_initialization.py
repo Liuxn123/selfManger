@@ -42,6 +42,17 @@ class ProjectInitializationPanel(QTabWidget):
         export.clicked.connect(self.export_template)
         toolbar.addWidget(export)
         layout.addLayout(toolbar)
+        profile = QHBoxLayout()
+        profile.addWidget(QLabel("项目类型"))
+        self.project_type = QComboBox()
+        self.project_type.addItems(["通用项目", "Python", "Web", "桌面应用", "数据分析", "其他"])
+        profile.addWidget(self.project_type)
+        profile.addWidget(QLabel("技术栈"))
+        self.technology_stack = QLineEdit()
+        self.technology_stack.setPlaceholderText("例如：Python 3.12、PySide6、SQLite")
+        self.technology_stack.setText("待补充")
+        profile.addWidget(self.technology_stack, 1)
+        layout.addLayout(profile)
         hint = QLabel("按需补充项目约定，创建后写入 AGENTS.md。默认规范可直接使用。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -123,7 +134,9 @@ class ProjectInitializationPanel(QTabWidget):
                     if listing.item(i).checkState() == Qt.CheckState.Checked]
         return validate_selection({"template": self.templates[self.template_choice.currentIndex()],
                                    "rules": self.rules.toPlainText(), "skills": checked(self.skill_list),
-                                   "knowledge": checked(self.knowledge_list)})
+                                   "knowledge": checked(self.knowledge_list),
+                                   "project_type": self.project_type.currentText(),
+                                   "technology_stack": self.technology_stack.text()})
 
     def _add_resource(self, listing, entry, checked=False):
         location = entry.get("path", "")
@@ -277,6 +290,7 @@ class ProjectInitializationPanel(QTabWidget):
         template = selection["template"]
         text = ("<h2>" + escape(values["NAME"]) + "</h2><p>" + escape(values["GOAL"]).replace("\n", "<br>")
                 + "</p><h3>保存位置</h3><p>" + escape(str(directory))
+                + "</p><h3>项目类型与技术栈</h3><p>" + escape(selection["project_type"] + " · " + selection["technology_stack"])
                 + "</p><p>自动分配编号，保留现有项目。</p>"
                 + "<h3>开发规范</h3><p>" + escape(template["name"]) + " · 写入 AGENTS.md</p>"
                 + f"<h3>复制到项目的 Skills（{len(selection['skills'])} 项）</h3>"

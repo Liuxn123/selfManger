@@ -62,33 +62,47 @@ class InitializationTests(unittest.TestCase):
         self.assertIn("使用现有环境", rules)
         self.assertIn(".selfManger/RESOURCES.md", rules)
         self.assertEqual(config["project_id"], result["project_id"])
-        self.assertEqual(config["skills"][0]["loading"], "manual")
+        self.assertEqual(config["skills"][0]["loading"], "project-native")
+        self.assertEqual(config["project_type"], "通用项目")
         location = config["skills"][0]["location"]
         self.assertEqual(location["base"], "project")
         copied = project / location["path"]
-        self.assertEqual(location["path"], ".selfManger/skills/skill-one")
+        self.assertEqual(location["path"], ".agents/skills/skill-one")
         self.assertEqual(config["skills"][0]["storage"], "copy")
         self.assertNotEqual(copied.resolve(), skill.resolve())
         self.assertEqual((copied / "SKILL.md").read_bytes(), (skill / "SKILL.md").read_bytes())
         self.assertEqual((copied / "scripts/run.py").read_bytes(), (skill / "scripts/run.py").read_bytes())
         self.assertEqual((copied / "assets/data.bin").read_bytes(), bytes(range(256)))
         self.assertTrue((copied / "empty").is_dir())
-        self.assertIn(".selfManger/skills/skill-one/SKILL.md", rules)
+        self.assertIn(".agents/skills/skill-one/SKILL.md", rules)
         self.assertEqual((skill / "SKILL.md").read_text(encoding="utf-8"), "# existing skill\n")
         self.assertEqual(note.read_text(encoding="utf-8"), "# original knowledge\n")
         self.assertEqual((templates / "AGENTS.md").read_text(encoding="utf-8"), original_rules)
         self.assertIn(result["project_id"], (project / "docs/开发说明.md").read_text(encoding="utf-8"))
         self.assertFalse((project / ".selfManger/memory.md").exists())
         self.assertFalse((project / ".codex").exists())
-        self.assertFalse((project / ".claude").exists())
+        self.assertTrue((project / ".claude/skills/skill-one/SKILL.md").is_file())
+        self.assertTrue((project / "CLAUDE.md").is_file())
+        self.assertTrue((project / "agent/PROJECT.md").is_file())
+        self.assertTrue((project / "agent/MEMORY.md").is_file())
         self.assertTrue((project / "agent/PROMPTS.md").is_file())
         handoff = (project / "agent/HANDOFF.md").read_text(encoding="utf-8")
-        self.assertIn("Skills 1 项复制到项目，知识资源 1 项保留引用", handoff)
-        self.assertIn("加载效果尚未验证", handoff)
+        self.assertIn("Skills 1 项安装到 Codex 与 Claude Code 项目级发现目录", handoff)
+        self.assertIn("实际 Agent 会话加载效果尚未实测", handoff)
+
+    def test_project_profile_is_persisted_in_context_and_config(self):
+        result = self.workspace.create("配置样例", "验收配置落盘", False, self.context,
+            initialization={"project_type": "Python", "technology_stack": "Python 3.12, PySide6"})
+        project = Path(result["directory"])
+        config = json.loads((project / ".selfManger/config.json").read_text(encoding="utf-8"))
+        context = (project / "agent/PROJECT.md").read_text(encoding="utf-8")
+        self.assertEqual(config["project_type"], "Python")
+        self.assertEqual(config["technology_stack"], "Python 3.12, PySide6")
+        self.assertIn("Python 3.12, PySide6", context)
 
     def test_invalid_template_paths_are_rejected_before_number_reservation(self):
         bad_paths = ["../outside.md", "/absolute.md", "C:/outside.md", "agent/STATUS.md",
-                     "AGENTS.md", "README.md", ".selfManger/config.json", ".git/config", ".claude/skills/x",
+                     "AGENTS.md", "README.md", ".selfManger/config.json", ".git/config", ".agents/skills/x", ".claude/skills/x",
                      "nested/.env", "CON.txt", "trailing./file", "a//b", "a/../b", "a/./b"]
         for path in bad_paths:
             with self.subTest(path=path):
@@ -181,7 +195,7 @@ class InitializationTests(unittest.TestCase):
             copy_project_skills(plan, self.workspace, project, self.context)
         self.assertFalse((project / ".selfManger").exists())
         plan = prepare_skill_copies([{"name": "skill", "path": str(source)}], self.context)
-        destination = project / ".selfManger/skills/skill"
+        destination = project / ".agents/skills/skill"
         destination.mkdir(parents=True)
         (destination / "SKILL.md").write_text("keep existing", encoding="utf-8")
         with self.assertRaises(FileExistsError):

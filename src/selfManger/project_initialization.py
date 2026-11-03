@@ -105,13 +105,16 @@ def save_template(path: Path, value: dict) -> Path:
 def validate_selection(value: dict | None, *, check_sources=False) -> dict:
     if value is None:
         value = {"template": copy.deepcopy(BUILTIN_TEMPLATES[0])}
-    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "knowledge"}:
+    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "knowledge", "project_type", "technology_stack"}:
         raise UserError("项目初始化选择格式无效。")
     template = validate_template(value.get("template", BUILTIN_TEMPLATES[0]))
     rules = _text(value.get("rules", template["rules"]), "开发规范")
     if len(rules) + sum(map(len, template["files"].values())) > 500_000:
         raise UserError("选定规范和模板文件内容总计不能超过 500000 字符。")
-    result = {"template": template, "rules": rules, "skills": [], "knowledge": []}
+    project_type = _text(value.get("project_type", "通用项目"), "项目类型", 80).strip() or "通用项目"
+    technology_stack = _text(value.get("technology_stack", "待补充"), "开发技术栈", 240).strip() or "待补充"
+    result = {"template": template, "rules": rules, "skills": [], "knowledge": [],
+              "project_type": project_type, "technology_stack": technology_stack}
     for kind in ("skills", "knowledge"):
         entries = value.get(kind, [])
         if not isinstance(entries, list) or len(entries) > 100:
@@ -176,11 +179,12 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
         return re.sub(r"\{\{(NAME|ID|GOAL|DATE)\}\}", lambda m: replacements[m[1]], text)
 
     config = {"schema_version": 1, "project_id": replacements["ID"],
+              "project_type": selection["project_type"], "technology_stack": selection["technology_stack"],
               "template": {"id": selection["template"]["id"], "name": selection["template"]["name"],
                            "files": list(selection["template"]["files"])},
               "rules": {"path": "AGENTS.md"}, "skills": [], "knowledge": []}
-    lines = ["# 项目初始化资源", "", "选中的 Skills 完整复制到项目 .selfManger/skills；知识资料保留引用。复制不会修改原有技能或全局 Agent 配置。",
-             "支持 AGENTS.md 的 Code Agent 可从项目规则进入；其他 Agent 请手动指定文件或使用已有规则配置。",
+    lines = ["# 项目初始化资源", "", "选中的 Skills 安装到项目级 Agent Skills 发现目录；知识资料保留引用。复制不会修改原有技能或全局 Agent 配置。",
+             "Codex 从 AGENTS.md 与 .agents/skills 接入；Claude Code 从 CLAUDE.md 导入共享规则并发现 .claude/skills。其他 Agent 请手动指定文件或使用已有规则配置。",
              "项目技能副本可随项目迁移；知识引用及技能来源记录迁移后请核对。", "", "## 项目 Skills 副本", ""]
     for kind, heading in (("skills", ""), ("knowledge", "## 知识库资源")):
         if heading:
@@ -192,10 +196,11 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
                 record["source"] = record["location"]
                 record["location"] = {"base": "project", "path": skill_destination(entry)}
                 record["storage"] = "copy"
-                record["loading"] = "manual"
+                record["loading"] = "project-native"
+                record["discovery"] = [".agents/skills", ".claude/skills"]
             config[kind].append(record)
             location = record["location"].get("path", "") or entry["url"]
-            lines.append(f"- {entry['name']}：`{location}`" + ("；完整技能副本（含脚本和资源），按目标 Agent 规则确认 SKILL.md 加载，不自动执行脚本。" if kind == "skills" else ""))
+            lines.append(f"- {entry['name']}：`{location}`" + ("；同步安装到 Codex `.agents/skills` 与 Claude Code `.claude/skills` 项目目录，按任务需要加载，不自动执行技能脚本。" if kind == "skills" else ""))
         if not selection[kind]:
             lines.append("未选择。")
     files = {path: render(text) for path, text in selection["template"]["files"].items()}
@@ -203,9 +208,9 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
     files[".selfManger/RESOURCES.md"] = "\n".join(lines) + "\n"
     rules = "\n\n" + render(selection["rules"]).strip() + "\n\n## selfManger项目配置\n\n"
     rules += "- 初始化选择见 [.selfManger/config.json](.selfManger/config.json)。\n"
-    rules += "- 已选 Skills 与知识入口见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取。配置记录不代表 Agent 已自动加载。\n"
+    rules += "- 已选 Skills 与知识入口见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取；目标 Agent 的实际发现/加载行为需按支持范围验证。\n"
     if selection["skills"]:
-        rules += "\n### 项目内 Skills\n\n以下为项目内完整副本，按本轮任务需要读取对应 SKILL.md；不能仅凭复制就认定 Agent 已自动加载。\n"
+        rules += "\n### 项目内 Skills\n\n已安装的项目级技能可由 Codex 与 Claude Code 按各自项目目录规则发现；请按本轮任务需要加载对应 SKILL.md，不要预先读取无关技能。\n"
         for entry in selection["skills"]:
             rules += f"- {entry['name']}：[阅读技能说明]({quote(skill_destination(entry) + '/SKILL.md')})。\n"
     return rules, files

@@ -12,10 +12,10 @@ TASK_FORMAT = """## 任务与项目协作资料
 
 AGENT_WORKFLOW = """## 项目协作约定
 
-1. 先读 AGENTS.md → agent/README.md → STATUS.md → TASKS.md → HANDOFF.md 最近两条或末尾 120 行，再按需读业务资料。遵守适用上层规则，不扩大本轮授权。
-2. STATUS 是现状真源，TASKS 指向唯一任务清单，HANDOFF 追加证据；README 只导航。复用已有编号，创建前查重，保留用户内容和已完成状态。
+1. 先读 AGENTS.md → agent/PROJECT.md → agent/MEMORY.md → agent/STATUS.md → agent/TASKS.md → HANDOFF.md 最近两条或末尾 120 行，再按需读业务资料。遵守适用上层规则，不扩大本轮授权。
+2. PROJECT 保存稳定项目背景；MEMORY 只存经验证的长期决策与经验。STATUS 是现状真源，TASKS 指向唯一任务清单，HANDOFF 追加证据；README 只导航。复用已有编号，创建前查重，保留用户内容和已完成状态。
 3. 规划时实际补充 MILESTONES.md：使用“| 状态 | 里程碑 | 目标日期 |”记录阶段成果和验收，新阶段填待开始，未知日期填待定。Agent 开发行动记录在 TASKS.md；应用业务任务通过 selfManger 项目任务页管理，不生成 Markdown 副本。
-4. 开始说明目标与验收，执行中汇报重要变化；有实质进展更新 STATUS、任务清单并追加 HANDOFF。收尾列实际改动、验证、未完成与下一步，不把计划当作已执行结果。
+4. 开始说明目标与验收，执行中汇报重要变化；有实质进展更新 STATUS、任务清单并追加 HANDOFF。只有形成会影响未来工作的稳定决策时才更新 MEMORY；会改变接手理解的项目信息才更新 PROJECT。收尾列实际改动、验证、未完成与下一步，不把计划当作已执行结果。
 5. 只读/只写文档的要求优先：不自动安装、启动或改业务代码。仅处理本项目及授权依赖，不读凭据，不自动提交、推送或发布；并发按规则 CLAIM/RELEASE，归档项目先恢复后推进。
 """ + "\n" + TASK_FORMAT
 
