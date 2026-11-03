@@ -95,7 +95,7 @@ def build_settings(window):
     left_layout.addWidget(appearance_card)
 
     markdown_card, markdown = card("个人计划资料目录",
-        "这里保留旧计划 Markdown、每日历史记录和资源文档。新的行动、计划与复盘保存在 SQLite；知识库使用单独的 Vault 路径。", "▱", 1)
+        "这里保留旧计划 Markdown 和每日历史记录。新的行动、计划与复盘保存在 SQLite。", "▱", 1)
     path_row = QHBoxLayout()
     path_row.addWidget(QLabel("当前目录"))
     window.workbench_location = QLineEdit(str(work_root(window.store)))
@@ -108,27 +108,6 @@ def build_settings(window):
     path_hint.setWordWrap(True)
     markdown.addWidget(path_hint)
     left_layout.addWidget(markdown_card)
-
-    obsidian_card, obsidian = card("知识库与 Obsidian Vault",
-        "知识库正文与附件保留在 Vault 文件中；SQLite 保存可重建索引、资源元数据、外部引用和合集登记。旧登记只迁入一次并保留原件。项目笔记仍通过 Obsidian 打开。", "▱", 1)
-    obsidian_row = QHBoxLayout()
-    obsidian_row.addWidget(QLabel("知识库根目录"))
-    from ..knowledge import knowledge_root
-    default_vault = knowledge_root(window.store)
-    window.obsidian_vault_root = QLineEdit(str(window.service.setting("obsidian_vault_root", "") or default_vault or ""))
-    window.obsidian_vault_root.setPlaceholderText("例如 D:\\Notes\\my-vault")
-    obsidian_row.addWidget(window.obsidian_vault_root, 1)
-    obsidian_row.addWidget(button("浏览…", window.change_obsidian_vault_root))
-    obsidian.addLayout(obsidian_row)
-    obsidian_actions = QHBoxLayout()
-    obsidian_actions.addWidget(button("保存 Obsidian 路径", window.save_obsidian_vault_root, True))
-    obsidian_actions.addStretch(1)
-    obsidian.addLayout(obsidian_actions)
-    window.settings_obsidian_status = QLabel()
-    window.settings_obsidian_status.setObjectName("Subtitle")
-    window.settings_obsidian_status.setWordWrap(True)
-    obsidian.addWidget(window.settings_obsidian_status)
-    left_layout.addWidget(obsidian_card)
 
     backup_card, backup = card("统一备份位置",
         "文件夹和项目的压缩加密备份统一保存到这里。可选择本机网盘客户端的同步目录；网盘同步由客户端负责。", "▤", 2)
@@ -269,28 +248,14 @@ def build_settings(window):
             pending = True
         window.settings_backup_feedback.setText("目录尚未保存；点击“保存备份目录”后生效。" if pending else
             "请输入备份目录。" if not draft else "当前使用已保存的备份目录。")
-        for field in (window.workbench_location, window.backup_path, window.obsidian_vault_root):
+        for field in (window.workbench_location, window.backup_path):
             field.setToolTip(field.text())
         has_password = bool(window.service.common_password)
         window.settings_password_status.setText("备份口令\n" + ("已保存" if has_password else "尚未保存；首次备份时可设置"))
-        configured_vault = str(window.service.setting("obsidian_vault_root", "") or "")
-        saved_vault = str(configured_vault or knowledge_root(window.store) or "")
-        obsidian_root = Path(saved_vault).expanduser() if saved_vault else None
-        if not obsidian_root:
-            obsidian_state = "尚未设置"
-        elif obsidian_root.is_dir() and (obsidian_root / ".obsidian").is_dir():
-            obsidian_state = "已连接"
-        else:
-            obsidian_state = "目录需要检查"
-        window.settings_obsidian_status.setText("Obsidian 知识库\n" + obsidian_state +
-                                                ("\n" + str(obsidian_root) if obsidian_root else "") +
-            ("\n输入内容尚未保存；点击“保存 Obsidian 路径”后生效。"
-             if window.obsidian_vault_root.text().strip().strip('"') not in {configured_vault, saved_vault} else ""))
 
     window.settings_status_update = update_status
     window.workbench_location.textChanged.connect(update_status)
     window.backup_path.textChanged.connect(update_status)
-    window.obsidian_vault_root.textChanged.connect(update_status)
     window.backup_location.setText(str(window.service.backup_root()))
     window.refresh_common_password()
     window.refresh_git_token_status()

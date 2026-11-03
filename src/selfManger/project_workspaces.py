@@ -1107,7 +1107,7 @@ class ProjectWorkspace:
                     text += initialization_rules
                 if filename == "HANDOFF.md":
                     text += ("\n- 初始化模板：" + selection["template"]["name"]
-                             + f"；Skills {len(selection['skills'])} 项安装到 Codex 与 Claude Code 项目级发现目录，知识资源 {len(selection['knowledge'])} 项保留引用。"
+                             + f"；Skills {len(selection['skills'])} 项安装到 Codex 与 Claude Code 项目级发现目录。"
                              + "选择见 `.selfManger/config.json`；实际 Agent 会话加载效果尚未实测。\n")
                 if filename == "CLAUDE.md":
                     self.write(target / filename, text)

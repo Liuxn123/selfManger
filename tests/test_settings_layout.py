@@ -9,7 +9,6 @@ from unittest.mock import patch
 from PySide6.QtWidgets import QFrame, QPushButton, QLineEdit, QMessageBox
 
 from tests import test_ui_optimization as fixture
-from selfManger.knowledge import KnowledgeIndex
 from selfManger.ui.theme import setup_theme, apply_theme
 
 
@@ -29,24 +28,6 @@ class SettingsLayoutTests(unittest.TestCase):
         else:
             self.app.processEvents()
         return window
-
-    def test_groups_preserve_path_drafts_and_show_only_related_cards(self):
-        window = self.open_settings()
-        self.assertEqual([window.settings_tabs.tabText(i) for i in range(4)],
-                         ["通用", "资料位置", "备份与安全", "高级维护"])
-        self.assertFalse(window.workbench_location.isVisible())
-        window.settings_tabs.setCurrentIndex(1)
-        self.assertTrue(window.workbench_location.isVisible())
-        self.assertTrue(window.obsidian_vault_root.isVisible())
-        self.assertFalse(window.backup_path.isVisible())
-        window.obsidian_vault_root.setText(str(self.root / "draft-vault"))
-        window.settings_tabs.setCurrentIndex(2)
-        self.assertTrue(window.backup_path.isVisible())
-        self.assertFalse(window.obsidian_vault_root.isVisible())
-        window.settings_tabs.setCurrentIndex(1)
-        self.assertTrue(window.obsidian_vault_root.text().endswith("draft-vault"))
-        self.assertIn("尚未保存", window.settings_obsidian_status.text())
-        self.assertNotIn("draft-vault", window.settings_obsidian_status.text())
 
     def test_backup_browse_requires_save_and_does_not_change_retention(self):
         window = self.open_settings()
@@ -112,109 +93,6 @@ class SettingsLayoutTests(unittest.TestCase):
         self.assertEqual(window.common_password_view.echoMode(), QLineEdit.EchoMode.Password)
         window.settings_tabs.setCurrentIndex(2)
         self.assertFalse(window.common_password_reveal.isChecked())
-
-    def test_vault_save_and_clear_refresh_saved_status(self):
-        window = self.open_settings()
-        vault = self.root / "another-vault"
-        (vault / ".obsidian").mkdir(parents=True)
-        window.obsidian_vault_root.setText(str(vault))
-        with patch("selfManger.ui.window.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
-            window.save_obsidian_vault_root()
-        self.assertEqual(window.store.setting("obsidian_vault_root"), str(vault.absolute()))
-        self.assertNotIn("尚未保存", window.settings_obsidian_status.text())
-        window.obsidian_vault_root.clear()
-        window.save_obsidian_vault_root()
-        self.assertEqual(window.store.setting("obsidian_vault_root"), "")
-        self.assertNotIn(str(vault), window.settings_obsidian_status.text())
-        self.assertNotIn("尚未保存", window.settings_obsidian_status.text())
-
-    def test_vault_save_can_rebase_existing_index_for_a_moved_vault(self):
-        window = self.open_settings()
-        old_root = Path(window.store.setting("obsidian_vault_root"))
-        old_index = KnowledgeIndex(window.store, old_root)
-        old_index.scan()
-        with window.store.connect() as db:
-            old_index._put_record(db, "02-知识/开发/示例.md", {"tags": ["preserved"], "favorite": True})
-        moved_root = self.root / "moved-vault"
-        (moved_root / ".obsidian").mkdir(parents=True)
-        window.obsidian_vault_root.setText(str(moved_root))
-
-        with patch("selfManger.ui.window.QMessageBox.question",
-                   return_value=QMessageBox.StandardButton.Yes) as question:
-            window.save_obsidian_vault_root()
-
-        question.assert_called_once()
-        self.assertEqual(window.store.setting("obsidian_vault_root"), str(moved_root.absolute()))
-        moved_index = KnowledgeIndex(window.store, moved_root)
-        record = moved_index.read_record("02-知识/开发/示例.md")
-        self.assertEqual(record["tags"], ["preserved"])
-        self.assertTrue(record["favorite"])
-
-    def test_vault_save_cancel_keeps_previous_path(self):
-        window = self.open_settings()
-        previous = window.store.setting("obsidian_vault_root")
-        old_index = KnowledgeIndex(window.store, Path(previous))
-        old_index.scan()
-        with window.store.connect() as db:
-            old_index._put_record(db, "02-知识/开发/示例.md", {"tags": ["old"]})
-        new_root = self.root / "unused-vault"
-        (new_root / ".obsidian").mkdir(parents=True)
-        window.obsidian_vault_root.setText(str(new_root))
-
-        with patch("selfManger.ui.window.QMessageBox.question",
-                   return_value=QMessageBox.StandardButton.Cancel):
-            window.save_obsidian_vault_root()
-
-        self.assertEqual(window.store.setting("obsidian_vault_root"), previous)
-
-    def test_vault_move_conflict_keeps_both_indexes_and_previous_setting(self):
-        window = self.open_settings()
-        old_root = Path(window.store.setting("obsidian_vault_root"))
-        old_index = KnowledgeIndex(window.store, old_root)
-        old_index.scan()
-        with window.store.connect() as db:
-            old_index._put_record(db, "02-知识/开发/示例.md", {"tags": ["old"]})
-        target_root = self.root / "indexed-vault"
-        (target_root / ".obsidian").mkdir(parents=True)
-        target_index = KnowledgeIndex(window.store, target_root)
-        (target_root / "existing.md").write_text("# Existing\n", encoding="utf-8")
-        target_index.scan()
-        window.obsidian_vault_root.setText(str(target_root))
-
-        with patch("selfManger.ui.window.QMessageBox.question",
-                   return_value=QMessageBox.StandardButton.Yes), \
-                patch("selfManger.ui.window.QMessageBox.warning") as warning:
-            window.save_obsidian_vault_root()
-
-        warning.assert_called_once()
-        self.assertEqual(window.store.setting("obsidian_vault_root"), str(old_root))
-        with window.store.connect() as db:
-            self.assertEqual(json.loads(db.execute(
-                "SELECT tags FROM knowledge_metadata WHERE root_id=? AND relative_path='02-知识/开发/示例.md'",
-                (old_index.root_id,)).fetchone()[0]), ["old"])
-        self.assertTrue(target_index.scan()["items"])
-
-    def test_clearing_vault_path_can_rebase_to_workspace_default(self):
-        window = self.open_settings()
-        old_root = Path(window.store.setting("obsidian_vault_root"))
-        old_index = KnowledgeIndex(window.store, old_root)
-        old_index.scan()
-        with window.store.connect() as db:
-            old_index._put_record(db, "02-知识/开发/示例.md", {"tags": ["moved"]})
-        workspace = self.root / "workspace"
-        default_vault = workspace / "myself"
-        (default_vault / ".obsidian").mkdir(parents=True)
-        window.store.set_setting("project_workspace", str(workspace))
-        window.obsidian_vault_root.clear()
-
-        with patch("selfManger.ui.window.QMessageBox.question",
-                   return_value=QMessageBox.StandardButton.Yes) as question:
-            window.save_obsidian_vault_root()
-
-        question.assert_called_once()
-        self.assertEqual(window.store.setting("obsidian_vault_root"), "")
-        moved_index = KnowledgeIndex(window.store, default_vault)
-        self.assertEqual(moved_index.read_record("02-知识/开发/示例.md")["tags"], ["moved"])
 
     @visual
     def test_all_groups_render_at_two_sizes_and_two_themes(self):

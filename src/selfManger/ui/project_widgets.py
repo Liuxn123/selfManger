@@ -184,16 +184,14 @@ class MilestoneRail(QWidget):
 
 class ProjectOverview(QWidget):
     """Project dashboard made from the selected project's existing records."""
-    def __init__(self, open_tasks, show_resources, edit_info, open_documents, open_milestones, toggle_task,
-                 toggle_milestone, open_document, open_resource, upload_document):
+    def __init__(self, open_tasks, edit_info, open_documents, open_milestones, toggle_task,
+                 toggle_milestone, open_document, upload_document):
         super().__init__()
         self.toggle_task = toggle_task
         self.toggle_milestone = toggle_milestone
         self.open_document = open_document
-        self.open_resource = open_resource
         self.open_documents = open_documents
         self.upload_document_button = None
-        self.upload_resource_button = None
         self.materials = []
         self.setObjectName("ProjectOverview")
         root = QVBoxLayout(self)
@@ -230,7 +228,6 @@ class ProjectOverview(QWidget):
         self.add_material_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.add_material_button)
         self.upload_document_button = menu.addAction("上传项目文件", upload_document)
-        self.upload_resource_button = menu.addAction("添加知识库资料", show_resources)
         self.add_material_button.setMenu(menu)
         heading.addWidget(self.add_material_button)
         heading.addWidget(link("查看全部 →", self.show_all_materials))
@@ -247,7 +244,7 @@ class ProjectOverview(QWidget):
             self.grid.setRowStretch(row, stretch)
 
     def open_material(self, material):
-        (self.open_document if material["source"] == "document" else self.open_resource)(material["identity"])
+        self.open_document(material["identity"])
 
     def show_all_materials(self):
         dialog = QDialog(self)
@@ -267,7 +264,7 @@ class ProjectOverview(QWidget):
         listing.itemDoubleClicked.connect(opened)
         layout.addWidget(listing, 1)
         if not self.materials:
-            layout.addWidget(label("暂无资料，可从“添加资料”上传文件或添加知识库资料。", "TodayMuted"))
+            layout.addWidget(label("暂无项目文件。可从“添加资料”上传项目文件。", "TodayMuted"))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText("关闭")
         buttons.rejected.connect(dialog.reject)
@@ -322,8 +319,6 @@ class ProjectOverview(QWidget):
             heading.addWidget(button)
             if title == "项目资料":
                 self.upload_document_button = button
-            elif title == "项目资源":
-                self.upload_resource_button = button
         layout.addLayout(heading)
         body_widget = QWidget()
         body = QVBoxLayout(body_widget)
@@ -383,7 +378,7 @@ class ProjectOverview(QWidget):
                 painter.end()
         return Ring(value)
 
-    def set_data(self, snapshot, project, project_info, resources, agents, milestones=None, milestones_exists=False,
+    def set_data(self, snapshot, project, project_info, agents, milestones=None, milestones_exists=False,
                  project_documents=None, milestones_text=""):
         checklist = snapshot["checklist"]
         milestone_items = milestones or []
@@ -458,20 +453,7 @@ class ProjectOverview(QWidget):
         material_rows = project_documents or []
         documents = [{"source": "document", "identity": row["relative"], "name": row["name"],
                       "detail": "项目文件 · " + row["relative"]} for row in material_rows]
-        linked = [{"source": "resource", "identity": row["id"], "name": row["name"],
-                   "detail": "关联资源 · " + str(row.get("path") or row.get("type") or "已有资源")}
-                  for row in resources]
-        self.materials = []
-        seen = set()
-        for index in range(max(len(documents), len(linked))):
-            for rows in (documents, linked):
-                if index >= len(rows):
-                    continue
-                material = rows[index]
-                key = (material["source"], material["identity"])
-                if key not in seen:
-                    seen.add(key)
-                    self.materials.append(material)
+        self.materials = documents
         self.materials_title.setText(f"项目资料（{len(self.materials)}）")
         for material in self.materials[:6]:
             row = QFrame()
@@ -488,16 +470,15 @@ class ProjectOverview(QWidget):
             name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             name.setToolTip(material["name"] + "\n" + material["detail"])
             content.addWidget(name)
-            detail = label("项目文件" if material["source"] == "document" else "关联资源", "ProjectMaterialMeta")
+            detail = label("项目文件", "ProjectMaterialMeta")
             content.addWidget(detail)
             row_layout.addLayout(content, 1)
             row_layout.addWidget(label("›", "ProjectMaterialChevron"))
             self.documents_body.addWidget(row)
         if not self.materials:
-            self.empty(self.documents_body, "暂无资料。通过“添加资料”上传项目文件或添加知识库资料。")
+            self.empty(self.documents_body, "暂无项目文件。通过“添加资料”上传项目文件。")
         self.documents_body.addWidget(label(
-            f"{sum(row['source'] == 'document' for row in self.materials)} 个项目文件 · "
-            f"{sum(row['source'] == 'resource' for row in self.materials)} 项关联资源"
+            f"{len(self.materials)} 个项目文件"
             + (" · 概览展示前6项，查看全部可浏览完整列表" if len(self.materials) > 6 else ""), "ProjectMaterialCount"))
         self.documents_body.addStretch(1)
 

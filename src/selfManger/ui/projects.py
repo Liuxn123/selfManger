@@ -22,8 +22,7 @@ from ..domain import Resource, UserError
 from ..action_center import ActionCenter, is_personal_action
 from ..project_workspaces import ProjectWorkspace, STATES, today
 from ..project_prompts import project_prompt
-from ..knowledge_resources import note_header
-from ..obsidian import project_uri, project_notes_uri, open_uri
+from ..obsidian import project_uri
 from ..project_details import ProjectDetailReader
 from ..project_read_models import milestone_rows, milestone_snapshot
 from ..project_git import (project_git_repositories, read_project_git_status, run_project_git_action,
@@ -476,7 +475,7 @@ class ProjectPage(QWidget):
         window.task_completed.connect(self.milestone_status_finished)
         self.preferred_project = ""
         self.last_used_project_id = ""
-        self.status_text, self.task_text, self.project_knowledge = "", "", []
+        self.status_text, self.task_text = "", ""
         self.document_errors = {}
         self.project_details = {}
         self.closed = False
@@ -697,7 +696,7 @@ class ProjectPage(QWidget):
     def _build_project_tabs(self):
         self.metrics = [ProjectMetric(title, color, icon) for title, color, icon in (
             ("当前阶段", COLORS[0], 15), ("清单任务", COLORS[2], 9),
-            ("项目日志", COLORS[3], 13), ("关联资源", COLORS[1], 6))]
+            ("项目日志", COLORS[3], 13))]
         self.metrics_row = ProjectMetrics(self.metrics)
         self.documents = QTabWidget()
         self.documents.setObjectName("ProjectTabs")
@@ -719,14 +718,12 @@ class ProjectPage(QWidget):
 
         self.overview = ProjectOverview(
             self.create_shared_task,
-            self.upload_project_resource,
             self.edit_project_info,
             self.show_project_activity,
             lambda: self.documents.setCurrentWidget(self.milestones_page),
             self.toggle_shared_task,
             self.set_milestone_status,
             self.open_project_document,
-            self.open_project_resource,
             self.upload_project_document,
         )
         self.documents.addTab(self.overview, "概览")
@@ -734,7 +731,6 @@ class ProjectPage(QWidget):
         self._build_agent_documents()
         self._build_materials_page()
         self._build_notes_page()
-        self._build_related_page()
         self._build_milestones_page()
         self.documents.addTab(self.project_docs, "Agent 文档")
         self.documents.setMinimumWidth(0)
@@ -1005,22 +1001,6 @@ class ProjectPage(QWidget):
         notes_layout.addWidget(self.open_notes_directory_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.documents.insertTab(1, notes_page, "笔记")
 
-    def _build_related_page(self):
-        related_page = QWidget()
-        self.related_page = related_page
-        related_layout = QVBoxLayout(related_page)
-        related_hint = QLabel("这里显示在知识库资料信息中关联到当前项目的资料。双击可在知识库中查看。")
-        related_hint.setWordWrap(True)
-        related_layout.addWidget(related_hint)
-        self.related_list = QListWidget()
-        self.related_list.setWordWrap(True)
-        self.related_list.itemDoubleClicked.connect(self.open_related)
-        related_layout.addWidget(self.related_list)
-        knowledge_button = QPushButton("查看关联知识库资料")
-        knowledge_button.clicked.connect(self.show_project_knowledge)
-        related_layout.addWidget(knowledge_button, 0, Qt.AlignmentFlag.AlignLeft)
-        self.documents.addTab(related_page, "资源")
-
     def _build_milestones_page(self):
         milestones_page = QWidget()
         self.milestones_page = milestones_page
@@ -1039,28 +1019,6 @@ class ProjectPage(QWidget):
         self.milestones_view.setOpenExternalLinks(True)
         milestones_layout.addWidget(self.milestones_view, 1)
         self.documents.addTab(milestones_page, "里程碑")
-
-    def render_related(self, item):
-        self.related_list.clear()
-        for resource in self.project_knowledge:
-            cell = QListWidgetItem("知识库资料 · " + resource["name"])
-            cell.setData(Qt.ItemDataRole.UserRole, ("knowledge", resource["id"]))
-            self.related_list.addItem(cell)
-        if not self.related_list.count():
-            self.related_list.addItem("暂无关联知识库资料。可在知识库资料信息中维护项目关联。")
-
-    def open_related(self, item):
-        value = item.data(Qt.ItemDataRole.UserRole)
-        if not value:
-            return
-        _, identity = value
-        self.open_project_resource(identity)
-
-    def open_project_resource(self, identity):
-        resource = next((item for item in self.project_knowledge if item["id"] == identity), None)
-        self.show_project_resources()
-        if resource:
-            self.window.knowledge_page.search.setText(resource["name"])
 
     def open_project_document(self, relative):
         project = self.selected()
@@ -1225,26 +1183,6 @@ class ProjectPage(QWidget):
         row = self.project_material_list.currentItem()
         if row:
             self.open_project_document(row.data(Qt.ItemDataRole.UserRole))
-
-    def show_project_resources(self):
-        item = self.selected()
-        if item:
-            self.window.knowledge_page.set_scope(project=item["id"])
-            self.window.show_resource_hub()
-
-    def show_project_knowledge(self):
-        item = self.selected()
-        if item:
-            self.window.knowledge_page.set_scope(project=item["id"])
-            self.window.show_resource_hub()
-
-    def upload_project_resource(self):
-        item = self.selected()
-        if not item or item.get("state") == "archived":
-            return
-        project_id = item["id"]
-        self.window.knowledge_page.set_scope(project=project_id)
-        self.window.knowledge_page.add_file(project_id=project_id)
 
     def show_project_activity(self):
         if self.project_docs.indexOf(self.log_view) < 0:
@@ -1758,8 +1696,6 @@ class ProjectPage(QWidget):
         self.upload_project_material_button.setEnabled(enabled and not archived and not uploading_documents)
         if self.overview.upload_document_button:
             self.overview.upload_document_button.setEnabled(enabled and not archived and not uploading_documents)
-        if self.overview.upload_resource_button:
-            self.overview.upload_resource_button.setEnabled(enabled and not archived)
         self.refresh_project_material_button.setEnabled(enabled)
         self.open_project_material_directory_button.setEnabled(enabled and not archived)
         has_material = bool(self.project_material_list.currentItem()) and enabled
@@ -1846,13 +1782,11 @@ class ProjectPage(QWidget):
             for task_list in self.task_lists.values():
                 task_list.clear()
             self.summary_view.clear()
-            self.related_list.clear()
-            self.project_knowledge = []
             self.overview.set_data(
                 {"checklist": {"tasks": [], "total": 0, "done": 0, "in_progress": 0,
                                "pending": 0, "overdue": 0, "progress": 0},
                  "recent": "请选择项目查看动态。"},
-                {}, {}, [], [], [], False,
+                {}, {}, [], [], False,
             )
             self.milestones_view.setPlainText("选择项目后查看其里程碑文档。")
             return
@@ -1895,14 +1829,12 @@ class ProjectPage(QWidget):
                     if project["id"] == identity:
                         project["last_used_at"] = report["used_at"]
                         break
-            self.project_knowledge = report["knowledge_resources"]
             self.populate_project_documents(report["project_documents"])
             if report.get("project_documents_error"):
                 self.project_material_preview.setPlainText("读取项目资料目录失败：" + report["project_documents_error"])
             self.populate_notes(report["notes"], report.get("notes_error", ""))
             blocks = report["summaries"]
             self.summary_view.setMarkdown("\n\n---\n\n".join(reversed(blocks)) if blocks else "还没有阶段总结。可在 Obsidian 中打开 HANDOFF.md 并自行补充。")
-            self.render_related(item)
             snapshot = report["snapshot"]
             self.populate_shared_project_task_lists(item, tasks=report["linked_tasks"])
             phase = self.project_details["phase"]
@@ -1935,22 +1867,18 @@ class ProjectPage(QWidget):
             self.hero.set_cover(project_info.get("cover_image", ""))
             if report["errors"]:
                 self.project_meta.setText("部分资料需要检查：" + "；".join(report["errors"]))
-            linked = [self.related_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.related_list.count())]
-            linked_ids = {value[1] for value in linked if value and value[0] == "knowledge"}
-            overview_resources = [resource for resource in self.project_knowledge if resource["id"] in linked_ids]
-            resources = len(overview_resources)
             checklist = snapshot["checklist"]
             values = (phase, f'{checklist["done"]} / {checklist["total"]}' if checklist["total"] else "任务入口",
-                f'{snapshot["logs"]} 条', f'{resources} 项')
+                f'{snapshot["logs"]} 条')
             notes = ("可自定义阶段", "清单完成 / 总数" if checklist["total"] else "查看任务原记录",
-                "日期日志，保留原文", "关联知识库条目")
+                "日期日志，保留原文")
             for metric, value, note in zip(self.metrics, values, notes):
                 metric.value.setText(value[:7] + "…" if metric is self.metrics[0] and len(value) > 7 else value)
                 metric.value.setToolTip(value)
                 metric.note.setText(note)
             self.hero.fit()
             self.update_selection_actions()
-            self.overview.set_data(snapshot, item, project_info, overview_resources,
+            self.overview.set_data(snapshot, item, project_info,
                                    self.project_details.get("agents", []),
                                    report["milestone_rows"], self.milestones_document_exists,
                                    report["project_documents"].get("documents", []), milestone_doc.get("text", ""))
@@ -2045,7 +1973,7 @@ class ProjectPage(QWidget):
                     or not selected or selected.data(Qt.ItemDataRole.UserRole) != relative):
                 return
             self.notes_preview.document().setBaseUrl(QUrl.fromLocalFile(str(Path(report["path"]).parent) + os.sep))
-            self.notes_preview.setMarkdown(markdown_preserving_linebreaks(note_header(report["text"])[1]))
+            self.notes_preview.setMarkdown(markdown_preserving_linebreaks(report["text"]))
             self.update_selection_actions()
         self.window.submit(None, "预览项目笔记", lambda _context: self.workspace().note_document(identity, relative),
                     show, persist_result=False)
@@ -2136,17 +2064,13 @@ class ProjectPage(QWidget):
         item = self.selected()
         if not item:
             return
-        configured_vault = self.window.service.setting("obsidian_vault_root", "")
-        if not configured_vault:
-            QMessageBox.information(self, "设置 Obsidian 知识库", "请先到“设置”选择 Obsidian 知识库根目录，再打开项目笔记。")
-            return
         workspace = self.workspace()
-        def open_notes(context):
-            report = project_notes_uri(workspace, item["id"], Path(configured_vault))
-            context.checkpoint()
-            workspace.ensure_notes_directory(item["id"], context)
-            return report
-        self.submit("在 Obsidian 中打开项目笔记", open_notes, self.launch_obsidian, persist_result=False)
+        def opened(report):
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(report["path"])):
+                QMessageBox.warning(self, "无法打开笔记目录", "项目笔记目录：\n" + report["path"])
+        self.submit("打开项目笔记目录",
+                    lambda context: workspace.ensure_notes_directory(item["id"], context),
+                    opened, persist_result=False)
 
     def launch_obsidian(self, report):
         if not QDesktopServices.openUrl(QUrl(report["uri"])):

@@ -6,8 +6,6 @@ import sys
 import tempfile
 import hashlib
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
-from uuid import uuid4
 
 from . import archives
 from .adapters.folder import FolderAdapter, ScriptAdapter
@@ -67,78 +65,6 @@ class ApplicationService:
     def project_workspace_root(self) -> str:
         """Return the configured project workspace, or an empty string if unset."""
         return str(self.store.setting("project_workspace", "") or "")
-
-    def developer_tools(self) -> list[dict]:
-        """Return locally registered app and website shortcuts from SQLite settings."""
-        rows = self.store.setting("developer_tools", [])
-        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-            raise UserError("工具登记数据格式无效；原数据库未修改。")
-        return sorted((dict(row) for row in rows), key=lambda row: str(row.get("name", "")).casefold())
-
-    def developer_tool(self, identity: str) -> dict | None:
-        return next((row for row in self.developer_tools() if row.get("id") == identity), None)
-
-    def save_developer_tool(self, values: dict, identity: str | None = None) -> dict:
-        if not isinstance(values, dict):
-            raise UserError("工具信息无效。")
-        name = str(values.get("name", "")).strip()
-        kind = str(values.get("kind", "")).strip()
-        target = str(values.get("target", "")).strip()
-        summary = str(values.get("summary", "")).strip()
-        if not name or len(name) > 120:
-            raise UserError("请填写工具名称（最多120字）。")
-        if len(summary) > 500:
-            raise UserError("用途说明最多500字。")
-        if not target or len(target) > 2048 or any(ord(char) < 32 for char in target):
-            raise UserError("请填写有效的启动目标。")
-        if kind == "application":
-            path = Path(target).expanduser()
-            if path.suffix.casefold() not in {".exe", ".com", ".lnk"}:
-                raise UserError("本地工具只支持 .exe、.com 或 .lnk 启动目标。")
-            if not path.is_file():
-                raise UserError("启动程序不存在或不是文件，请重新选择。")
-            target = str(path.resolve())
-        elif kind == "website":
-            try:
-                parsed = urlsplit(target)
-                # Accessing hostname validates malformed bracketed IPv6 authorities.
-                hostname = parsed.hostname
-                parsed.port  # Validate the port before persisting the address.
-            except ValueError as exc:
-                raise UserError("网站地址格式无效。") from exc
-            if parsed.scheme.casefold() not in {"http", "https"} or not hostname or parsed.username or parsed.password:
-                raise UserError("网站目标必须是没有内嵌账号信息的 HTTP 或 HTTPS 地址。")
-            sensitive_keys = {"token", "access_token", "access-token", "api_key", "api-key", "apikey",
-                              "key", "secret", "client_secret", "client-secret", "auth", "authorization",
-                              "password", "passwd"}
-            fragment_query = parsed.fragment.partition("?")[2] or parsed.fragment
-            parameters = [*parse_qsl(parsed.query, keep_blank_values=True),
-                          *parse_qsl(fragment_query, keep_blank_values=True)]
-            if any(key.casefold() in sensitive_keys for key, _ in parameters):
-                raise UserError("网址查询参数不能包含口令或令牌；请先移除敏感参数。")
-        else:
-            raise UserError("工具类型无效。")
-
-        rows = self.developer_tools()
-        if identity and not any(row.get("id") == identity for row in rows):
-            raise UserError("工具已不存在，请刷新后重试。")
-        if any(row.get("id") != identity and str(row.get("name", "")).casefold() == name.casefold()
-               for row in rows):
-            raise UserError("已有同名工具，请使用不同名称。")
-        previous = next((row for row in rows if row.get("id") == identity), None)
-        record = {"id": identity or uuid4().hex, "name": name, "kind": kind, "target": target,
-                  "summary": summary, "created_at": (previous or {}).get("created_at", now()), "updated_at": now()}
-        rows = [row for row in rows if row.get("id") != record["id"]]
-        rows.append(record)
-        self.store.set_setting("developer_tools", rows)
-        return record
-
-    def remove_developer_tool(self, identity: str) -> None:
-        rows = self.developer_tools()
-        remaining = [row for row in rows if row.get("id") != identity]
-        if len(remaining) == len(rows):
-            raise UserError("工具已不存在，请刷新后重试。")
-        self.store.set_setting("developer_tools", remaining)
 
     def setting(self, key: str, default=None):
         return self.store.setting(key, default)
@@ -509,11 +435,6 @@ class ApplicationService:
                                 *, path_mappings: dict[str, str] | None = None) -> dict:
         from .restore_migration import prepare_overall_restore
         return prepare_overall_restore(restored_root, destination_root, context, path_mappings=path_mappings)
-
-    def diagnostics(self) -> dict:
-        return {"platform": sys.platform, "python": sys.version.split()[0], "data_directory": str(self.store.root),
-                "tools": {name: shutil.which(name) or "未找到；可在资源设置中指定路径" for name in ("git", "ssh", "gpg", "python", "python3")},
-                "adapters": self.registry.describe(), "note": "Linux/macOS 系统凭据存储需要已解锁的钥匙串。"}
 
     def running_owned_ids(self) -> list[str]:
         return []

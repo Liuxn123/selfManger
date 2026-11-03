@@ -24,33 +24,6 @@ class ServiceTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.store = Store(self.root / "data")
 
-    def test_developer_tools_validate_targets_and_persist_only_in_sqlite(self):
-        service = ApplicationService(self.store)
-        executable = self.root / "editor.exe"
-        executable.write_bytes(b"fixture")
-        item = service.save_developer_tool({
-            "name": "编辑器", "kind": "application", "target": str(executable), "summary": "本地开发"
-        })
-        self.assertEqual(service.developer_tools(), [item])
-        self.assertEqual(item["target"], str(executable.resolve()))
-        updated = service.save_developer_tool({
-            "name": "编辑器", "kind": "website", "target": "https://example.com", "summary": "网页入口"
-        }, item["id"])
-        self.assertEqual(updated["id"], item["id"])
-        self.assertEqual(updated["created_at"], item["created_at"])
-        self.assertEqual(ApplicationService(self.store).developer_tool(item["id"]), updated)
-        for target in ("file:///etc/passwd", "https://user:password@example.com", "http://[broken",
-                       "https://example.com:99999"):
-            with self.subTest(target=target), self.assertRaises(UserError):
-                service.save_developer_tool({"name": "bad", "kind": "website", "target": target})
-        for target in ("https://example.com/?api_key=secret", "https://example.com/?Token=secret",
-                       "https://example.com/#access_token=secret", "https://example.com/?client-secret=x"):
-            with self.subTest(target=target), self.assertRaises(UserError):
-                service.save_developer_tool({"name": "bad", "kind": "website", "target": target})
-        with self.assertRaises(UserError):
-            service.save_developer_tool({"name": "missing", "kind": "application", "target": str(self.root / "missing.exe")})
-        service.remove_developer_tool(item["id"])
-        self.assertEqual(service.developer_tools(), [])
 
     def test_resource_lifecycle_uses_only_registered_adapter_types(self):
         service = ApplicationService(self.store)

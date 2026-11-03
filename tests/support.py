@@ -18,6 +18,29 @@ def evidence_root(namespace: str | None = None) -> Path:
     return root
 
 
+def create_legacy_knowledge_schema(db) -> None:
+    """Create the retired tables to verify old database and backup compatibility."""
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS knowledge_files (
+            root_id TEXT NOT NULL, relative_path TEXT NOT NULL, name TEXT NOT NULL, folder TEXT NOT NULL,
+            kind TEXT NOT NULL, size INTEGER NOT NULL, modified_ns INTEGER NOT NULL, missing INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(root_id, relative_path));
+        CREATE TABLE IF NOT EXISTS knowledge_metadata (
+            root_id TEXT NOT NULL, relative_path TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]',
+            favorite INTEGER NOT NULL DEFAULT 0, projects TEXT NOT NULL DEFAULT '[]', agents TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY(root_id, relative_path));
+        CREATE TABLE IF NOT EXISTS knowledge_references (
+            root_id TEXT NOT NULL, relative_path TEXT NOT NULL, target_path TEXT NOT NULL,
+            display_name TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY(root_id, relative_path));
+        CREATE TABLE IF NOT EXISTS knowledge_bundles (
+            root_id TEXT NOT NULL, bundle_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(root_id, bundle_id));
+        CREATE TABLE IF NOT EXISTS knowledge_legacy_imports (
+            root_id TEXT NOT NULL, source_kind TEXT NOT NULL, completed_at TEXT NOT NULL,
+            imported_count INTEGER NOT NULL, error_count INTEGER NOT NULL, PRIMARY KEY(root_id, source_kind));
+    """)
+
+
 class VisualTimer:
     """Collect opt-in phase timings without changing visual test assertions."""
 

@@ -656,14 +656,6 @@ class TodayPage(MarkdownPage):
     def refresh_module_tiles(self):
         """Reuse what neighbouring pages already loaded; the workbench never scans on its own."""
         rows = []
-        knowledge = getattr(self.window, "knowledge_page", None)
-        if knowledge is not None and getattr(knowledge, "loaded_once", False):
-            inbox = [entry for entry in getattr(knowledge, "items", [])
-                     if entry.get("kind") != "folder" and not entry.get("archived") and not entry.get("deleted")
-                     and "00-收件箱" in str(entry.get("relative", ""))]
-            if inbox:
-                rows.append({"title": "知识库收件箱待整理", "detail": f"{len(inbox)} 项资料还没归类到主题",
-                             "count": len(inbox), "tone": "accent", "goto": ("library", None)})
         from .safety import HEALTHY_STATES
         safety = getattr(self.window, "safety_page", None)
         entries = list(getattr(safety, "entries", []) or [])
@@ -791,8 +783,6 @@ class TodayPage(MarkdownPage):
         elif target == "review":
             self.open_plan_view("review")
             self.window.planning_page.review_overview.select_mode(value or "weekly")
-        elif target == "library":
-            self.window.navigation.setCurrentRow(self.window.LIBRARY)
         elif target == "safety":
             self.window.navigation.setCurrentRow(self.window.SAFETY)
 

@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..application import ApplicationService, MANAGER_BACKUP_ID, OVERALL_BACKUP_ID
-from ..restore_migration import restored_vault_root
 from ..domain import KINDS, Resource, RestorePlan, UserError
 from ..security import safe_result
 from ..storage import Store
@@ -330,7 +329,7 @@ class ResourcePage(QWidget):
 
 class MainWindow(QMainWindow):
     task_completed = Signal(str, str)
-    TODAY, PLAN, PROJECT, TOOLS, LIBRARY, SAFETY, SETTINGS = range(7)
+    TODAY, PLAN, PROJECT, SAFETY, SETTINGS = range(5)
 
     def __init__(self, store: Store) -> None:
         super().__init__()
@@ -392,8 +391,8 @@ class MainWindow(QMainWindow):
         self.navigation = QListWidget()
         self.navigation.setObjectName("Navigation")
         self.navigation.setIconSize(QSize(20, 20))
-        for index, label in zip((0, 8, 3, 14, 6, 5, 7),
-                                ("今日工作台", "计划与待办", "项目管理", "工具与环境", "知识库", "数据安全", "设置")):
+        for index, label in zip((0, 8, 3, 5, 7),
+                                ("今日工作台", "计划与待办", "项目管理", "数据安全", "设置")):
             self.navigation.addItem(QListWidgetItem(nav_icon(index, "#a4b8d4"), label))
         sidebar_layout.addWidget(self.navigation, 1)
         help_button = button("使用说明", self.show_guide)
@@ -455,7 +454,7 @@ class MainWindow(QMainWindow):
         # ProjectPage owns its compatibility backup controls.
         from .projects import ProjectPage
         project_backup_page = ResourcePage(
-            self, "本地项目", "管理代码、知识库与 Obsidian；加密备份工作文件和附件。", ["project", "vault"])
+            self, "本地项目", "管理代码项目；加密备份工作文件和附件。", ["project"])
         self.resource_pages: list[ResourcePage] = [project_backup_page]
         self.project_page = ProjectPage(self, project_backup_page)
         self.stack.addWidget(self.project_page)
@@ -497,8 +496,6 @@ class MainWindow(QMainWindow):
     def organize_workbench(self):
         """Build the application pages and the local file tracking workspace."""
         from .workbench import TodayPage
-        from .knowledge import KnowledgePage
-        from .developer_tools import DeveloperToolsPage
         self.settings_page = self.stack.widget(self.stack.count() - 1)
         old = [self.stack.widget(i) for i in range(self.stack.count())]
         # Compatibility actions still hold references to controls in hidden pages.
@@ -508,15 +505,13 @@ class MainWindow(QMainWindow):
         self.today_page = TodayPage(self)
         from .action_page import ActionPage
         self.planning_page = ActionPage(self, self.today_page)
-        self.knowledge_page = KnowledgePage(self)
-        self.developer_tools_page = DeveloperToolsPage(self)
         from .safety import SafetyPage
         self.safety_page = SafetyPage(self)
         safety = self.safety_page
         self.activity_tabs.setTabVisible(0, False)
         self.activity_tabs.setCurrentIndex(1)
-        for page in (self.today_page, self.planning_page, self.project_page, self.developer_tools_page,
-                     self.knowledge_page, safety, self.settings_page):
+        for page in (self.today_page, self.planning_page, self.project_page,
+                     safety, self.settings_page):
             self.stack.addWidget(page)
 
 
@@ -550,47 +545,6 @@ class MainWindow(QMainWindow):
             self.planning_page.refresh()
         except UserError as exc:
             QMessageBox.warning(self, "资料位置未改变", str(exc))
-
-    def change_obsidian_vault_root(self):
-        current = self.obsidian_vault_root.text().strip().strip('"')
-        start = current or str(Path.home())
-        directory = QFileDialog.getExistingDirectory(self, "选择 Obsidian 知识库根目录", start)
-        if directory:
-            self.obsidian_vault_root.setText(directory)
-
-    def save_obsidian_vault_root(self):
-        from ..knowledge import configure_knowledge_root
-        value = self.obsidian_vault_root.text()
-        try:
-            result = configure_knowledge_root(self.store, value)
-        except (OSError, TypeError, ValueError, UserError) as exc:
-            QMessageBox.warning(self, "Obsidian 路径未保存", str(exc))
-            return
-        if result["requires_choice"]:
-            choice = QMessageBox.question(
-                self, "知识库路径已变化",
-                "如果这是原知识库移动后的新位置，选择“是”迁移 SQLite 中的索引和关联；\n"
-                "如果要切换到另一个知识库，选择“否”并保留原索引；选择“取消”不保存路径。",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
-                QMessageBox.StandardButton.No)
-            if choice == QMessageBox.StandardButton.Cancel:
-                return
-            try:
-                result = configure_knowledge_root(
-                    self.store, value, migrate_index=choice == QMessageBox.StandardButton.Yes)
-            except (OSError, TypeError, ValueError, UserError) as exc:
-                QMessageBox.warning(self, "知识库索引未迁移", str(exc))
-                return
-        saved_path = result["saved_path"]
-        migrated_index = result["migrated"]
-        self.obsidian_vault_root.setText(saved_path)
-        if hasattr(self, "settings_status_update"):
-            self.settings_status_update()
-        message = "已清除 Obsidian 知识库路径" if not saved_path else "Obsidian 知识库路径已保存"
-        if migrated_index:
-            message = "Obsidian 路径已保存并迁移索引"
-        self.statusBar().showMessage(message)
-
 
     def build_backups(self) -> None:
         page = QWidget()
@@ -661,22 +615,7 @@ class MainWindow(QMainWindow):
         if not source:
             return
         source_path = Path(source)
-        try:
-            old_vault = restored_vault_root(source_path)
-        except UserError as exc:
-            QMessageBox.warning(self, "恢复目录不可用", str(exc))
-            return
         mappings = {}
-        if old_vault and QMessageBox.question(
-                self, "重新映射知识库路径",
-                "备份记录的知识库路径是：\n" + old_vault +
-                "\n\n是否将它映射到这台电脑现有的 Obsidian 知识库？\n知识库文件不会从备份中复制。",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes:
-            new_vault = QFileDialog.getExistingDirectory(self, "选择这台电脑现有的 Obsidian 知识库")
-            if not new_vault:
-                return
-            mappings[old_vault] = new_vault
         suggested = str(Path.home() / "Documents" / "selfManger-恢复数据")
         destination, ok = QInputDialog.getText(
             self, "选择新的启用目录", "输入尚不存在的目标目录完整路径；已有目录不会被覆盖。",
@@ -1084,12 +1023,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel("这些操作用于排查问题或迁移登记清单。完整资料恢复请到“备份与换电脑”。"))
         actions = FlowLayout()
-        for label, action in [("检查电脑环境", self.diagnostics), ("导出登记清单", self.export_config), ("导入登记清单", self.import_config),
+        for label, action in [("导出登记清单", self.export_config), ("导入登记清单", self.import_config),
                               ("解锁旧版密码记忆", self.unlock_vault), ("打开管家资料", lambda: self.open_path(self.store.root))]:
             actions.addWidget(button(label, action))
         layout.addLayout(actions)
-        self.settings_info = text_view()
-        layout.addWidget(self.settings_info)
         dialog.exec()
 
     def perform(self, resource: Resource | None, action: str, archive_source: str = "") -> None:
@@ -1297,7 +1234,7 @@ class MainWindow(QMainWindow):
             self.refresh_tasks()
 
     def page_changed(self, index: int) -> None:
-        for row, icon in enumerate((0, 8, 3, 14, 6, 5, 7)):
+        for row, icon in enumerate((0, 8, 3, 5, 7)):
             self.navigation.item(row).setIcon(nav_icon(icon, "#1769e8" if row == index else "#7890b1"))
         self.update_task_timer()
         if index == self.TODAY and not self.today_page.loaded_once:
@@ -1308,17 +1245,8 @@ class MainWindow(QMainWindow):
             self.planning_page.refresh()
         elif index == self.PROJECT:
             self.project_page.refresh()
-        elif index == self.TOOLS:
-            self.developer_tools_page.refresh()
-            self.developer_tools_page.refresh_diagnostics()
-        elif index == self.LIBRARY:
-            if not self.knowledge_page.loading and not self.knowledge_page.loaded_once:
-                self.knowledge_page.refresh()
         elif index == self.SAFETY:
             self.safety_page.refresh()
-
-    def show_resource_hub(self, tool_mode: bool = False, view: str = "knowledge") -> None:
-        self.navigation.setCurrentRow(self.LIBRARY)
 
     def import_legacy_tasks(self) -> None:
         """Preserve old personal planning, without importing project checklists."""
@@ -1426,13 +1354,6 @@ class MainWindow(QMainWindow):
             except (OSError, ValueError, UserError) as exc:
                 QMessageBox.warning(self, "导入失败", str(exc))
 
-    def diagnostics(self) -> None:
-        def show(report):
-            self.settings_info.setPlainText("本机数据目录：" + report["data_directory"] + "\n\n可用工具：\n" + "\n".join(name + "：" + value for name, value in report["tools"].items()) + "\n\n本机文件备份不依赖远端环境。")
-            self.navigation.setCurrentRow(self.SETTINGS)
-            self.settings_advanced_toggle.setChecked(True)
-        self.submit(None, "检查运行依赖", lambda context: self.service.diagnostics(), show)
-
     def remove_secret(self) -> None:
         resources = [r for r in self.service.resources() if r.kind in {"project", "folder", "script", "vault"}]
         if not resources:
@@ -1458,7 +1379,7 @@ class MainWindow(QMainWindow):
         return opened
 
     def closeEvent(self, event) -> None:
-        if not self.planning_page.confirm_close(include_quick=True) or not self.knowledge_page.confirm_note_close():
+        if not self.planning_page.confirm_close(include_quick=True):
             event.ignore()
             return
         if self.jobs:

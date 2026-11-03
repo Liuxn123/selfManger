@@ -6,7 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit, quote
+from urllib.parse import quote
 
 from .domain import UserError
 from .project_skill_copies import skill_destination
@@ -105,7 +105,7 @@ def save_template(path: Path, value: dict) -> Path:
 def validate_selection(value: dict | None, *, check_sources=False) -> dict:
     if value is None:
         value = {"template": copy.deepcopy(BUILTIN_TEMPLATES[0])}
-    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "knowledge", "project_type", "technology_stack"}:
+    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "project_type", "technology_stack"}:
         raise UserError("项目初始化选择格式无效。")
     template = validate_template(value.get("template", BUILTIN_TEMPLATES[0]))
     rules = _text(value.get("rules", template["rules"]), "开发规范")
@@ -113,9 +113,9 @@ def validate_selection(value: dict | None, *, check_sources=False) -> dict:
         raise UserError("选定规范和模板文件内容总计不能超过 500000 字符。")
     project_type = _text(value.get("project_type", "通用项目"), "项目类型", 80).strip() or "通用项目"
     technology_stack = _text(value.get("technology_stack", "待补充"), "开发技术栈", 240).strip() or "待补充"
-    result = {"template": template, "rules": rules, "skills": [], "knowledge": [],
+    result = {"template": template, "rules": rules, "skills": [],
               "project_type": project_type, "technology_stack": technology_stack}
-    for kind in ("skills", "knowledge"):
+    for kind in ("skills",):
         entries = value.get(kind, [])
         if not isinstance(entries, list) or len(entries) > 100:
             raise UserError("每类最多选择 100 个资源。")
@@ -124,7 +124,7 @@ def validate_selection(value: dict | None, *, check_sources=False) -> dict:
             if not isinstance(entry, dict):
                 raise UserError("初始化资源必须是对象。")
             item = {key: _text(entry.get(key, ""), "资源字段", 2000)
-                    for key in ("id", "name", "path", "url", "agent")}
+                    for key in ("id", "name", "path", "agent")}
             if not item["name"].strip():
                 raise UserError("资源名称不能为空。")
             if kind == "skills" and not item["path"]:
@@ -137,18 +137,7 @@ def validate_selection(value: dict | None, *, check_sources=False) -> dict:
                 if check_sources:
                     if kind == "skills" and (not source.is_dir() or not (source / "SKILL.md").is_file()):
                         raise UserError("已有 Skill 不可用或缺少 SKILL.md：" + item["name"])
-                    if kind == "knowledge" and not source.exists():
-                        raise UserError("知识资源位置已失效，请重新选择：" + item["name"])
-            if item["url"]:
-                try:
-                    parsed = urlsplit(item["url"])
-                    if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username or parsed.password:
-                        raise ValueError("invalid resource URL")
-                except ValueError as exc:
-                    raise UserError("知识链接需要不含账户口令的有效 HTTP(S) 地址。") from exc
-            if not item["path"] and not item["url"]:
-                raise UserError("资源需要本地路径或网页地址。")
-            key = os.path.normcase(item["path"]) if item["path"] else item["url"]
+            key = os.path.normcase(item["path"])
             if key not in seen:
                 seen.add(key)
                 result[kind].append(item)
@@ -182,15 +171,13 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
               "project_type": selection["project_type"], "technology_stack": selection["technology_stack"],
               "template": {"id": selection["template"]["id"], "name": selection["template"]["name"],
                            "files": list(selection["template"]["files"])},
-              "rules": {"path": "AGENTS.md"}, "skills": [], "knowledge": []}
-    lines = ["# 项目初始化资源", "", "选中的 Skills 安装到项目级 Agent Skills 发现目录；知识资料保留引用。复制不会修改原有技能或全局 Agent 配置。",
+              "rules": {"path": "AGENTS.md"}, "skills": []}
+    lines = ["# 项目初始化资源", "", "选中的 Skills 安装到项目级 Agent Skills 发现目录。复制不会修改原有技能或全局 Agent 配置。",
              "Codex 从 AGENTS.md 与 .agents/skills 接入；Claude Code 从 CLAUDE.md 导入共享规则并发现 .claude/skills。其他 Agent 请手动指定文件或使用已有规则配置。",
-             "项目技能副本可随项目迁移；知识引用及技能来源记录迁移后请核对。", "", "## 项目 Skills 副本", ""]
-    for kind, heading in (("skills", ""), ("knowledge", "## 知识库资源")):
-        if heading:
-            lines.extend(["", heading, ""])
+             "项目技能副本可随项目迁移；技能来源记录迁移后请核对。", "", "## 项目 Skills 副本", ""]
+    for kind in ("skills",):
         for entry in selection[kind]:
-            record = {key: entry[key] for key in ("id", "name", "url", "agent") if entry[key]}
+            record = {key: entry[key] for key in ("id", "name", "agent") if entry[key]}
             record["location"] = _location(entry["path"], directory)
             if kind == "skills":
                 record["source"] = record["location"]
@@ -199,8 +186,8 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
                 record["loading"] = "project-native"
                 record["discovery"] = [".agents/skills", ".claude/skills"]
             config[kind].append(record)
-            location = record["location"].get("path", "") or entry["url"]
-            lines.append(f"- {entry['name']}：`{location}`" + ("；同步安装到 Codex `.agents/skills` 与 Claude Code `.claude/skills` 项目目录，按任务需要加载，不自动执行技能脚本。" if kind == "skills" else ""))
+            location = record["location"].get("path", "")
+            lines.append(f"- {entry['name']}：`{location}`；同步安装到 Codex `.agents/skills` 与 Claude Code `.claude/skills` 项目目录，按任务需要加载，不自动执行技能脚本。")
         if not selection[kind]:
             lines.append("未选择。")
     files = {path: render(text) for path, text in selection["template"]["files"].items()}
@@ -208,7 +195,7 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
     files[".selfManger/RESOURCES.md"] = "\n".join(lines) + "\n"
     rules = "\n\n" + render(selection["rules"]).strip() + "\n\n## selfManger项目配置\n\n"
     rules += "- 初始化选择见 [.selfManger/config.json](.selfManger/config.json)。\n"
-    rules += "- 已选 Skills 与知识入口见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取；目标 Agent 的实际发现/加载行为需按支持范围验证。\n"
+    rules += "- 已选 Skills 见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取；目标 Agent 的实际发现/加载行为需按支持范围验证。\n"
     if selection["skills"]:
         rules += "\n### 项目内 Skills\n\n已安装的项目级技能可由 Codex 与 Claude Code 按各自项目目录规则发现；请按本轮任务需要加载对应 SKILL.md，不要预先读取无关技能。\n"
         for entry in selection["skills"]:

@@ -76,12 +76,11 @@ class NotesScopeTests(unittest.TestCase):
         self.assertEqual(workspace.registry_path.read_bytes(),before)
         self.assertEqual(Path(note["path"]).read_bytes(),original)
 
-    def test_both_ui_note_actions_open_validated_uri(self):
+    def test_note_opens_validated_uri_and_notes_folder_opens_project_directory(self):
         window=self.make_window()
         workspace,item,entry,note=self.entry()
         self.register_notes(workspace,item)
         workspace._link(item["vault_entry"]+"/笔记",Path(note["path"]).parent)
-        window.store.set_setting("obsidian_vault_root",str(workspace.root/"myself"))
         page=window.project_page
         page.notes_list.blockSignals(True)
         row=QListWidgetItem("学习说明")
@@ -97,5 +96,6 @@ class NotesScopeTests(unittest.TestCase):
             page.open_selected_note()
             page.open_notes_directory()
             self.assertEqual(opened.call_count,2)
-            paths=[parse_qs(urlparse(call.args[0].toString()).query)["path"][0] for call in opened.call_args_list]
-            self.assertEqual(paths,[str(entry/note["relative"]),str(entry/"笔记")])
+            note_url, folder_url = [call.args[0] for call in opened.call_args_list]
+            self.assertEqual(parse_qs(urlparse(note_url.toString()).query)["path"],[str(entry/note["relative"])])
+            self.assertEqual(Path(folder_url.toLocalFile()),workspace.root/item["path"]/"笔记")

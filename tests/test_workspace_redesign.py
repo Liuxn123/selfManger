@@ -46,7 +46,7 @@ class WorkspaceRedesignTests(unittest.TestCase):
         self.assertIsNone(window.findChild(QWidget, "GlobalTopbar"))
         self.assertTrue(window.sidebar_footer.isAncestorOf(window.global_date))
         self.assertTrue(window.sidebar_footer.isAncestorOf(window.notification_button))
-        window.navigation.setCurrentRow(window.LIBRARY)
+        window.navigation.setCurrentRow(window.PLAN)
         window.notification_button.click()
         self.assertEqual(window.navigation.currentRow(), window.TODAY)
         self.assertEqual(window.stack.geometry().top(), 0)
@@ -109,76 +109,6 @@ class WorkspaceRedesignTests(unittest.TestCase):
         editor.title.setText("无需期限的计划")
         self.assertIsNone(editor.values()["due_date"])
         editor.close()
-
-    def test_inline_note_keeps_draft_on_conflict_and_saves_in_place(self):
-        window = self.make_window()
-        window.resize(960, 660)
-        window.navigation.setCurrentRow(window.LIBRARY)
-        self.until_idle(window)
-        page = window.knowledge_page
-        page.search.setText("检索标记")
-        page.render_items()
-        self.assertFalse(page.grid_view)
-        self.assertFalse(hasattr(page, "type_chart"))
-        self.assertEqual(page.columns.count(), 2)
-        self.assertTrue(page.list_panel.isVisible())
-        self.assertTrue(page.detail_panel.isVisible())
-        page.note_button.click()
-        self.app.processEvents()
-        self.assertLessEqual(page.note_save_bar.mapTo(window, QPoint(0, page.note_save_bar.height())).y(), window.height())
-        self.assertIsNotNone(page.editing_note)
-        self.assertFalse(page.file_views.isEnabled())
-        entry, original = page.editing_note
-        draft = original + "\n新的一行\n另一行"
-        page.note_editor.setPlainText(draft)
-        with patch.object(page.index, "save_note", side_effect=UserError("外部修改")), patch.object(QMessageBox, "information"):
-            page.save_note_edit()
-        self.assertEqual(page.note_editor.toPlainText(), draft)
-        self.assertEqual(Path(entry["path"]).read_text(encoding="utf-8"), original)
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel):
-            self.assertFalse(page.confirm_note_close())
-        page.save_note_edit()
-        self.until_idle(window)
-        self.assertIsNone(page.editing_note)
-        self.assertTrue(page.file_views.isEnabled())
-        self.assertEqual(Path(entry["path"]).read_text(encoding="utf-8"), draft)
-        self.assertIn("新的一行\n另一行", page.preview.toPlainText())
-        page.edit_note()
-        page.note_editor.setPlainText(draft + "\n退出前保存")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Save):
-            self.assertTrue(page.confirm_note_close())
-        self.assertFalse(window.jobs)
-
-    def test_note_creation_keeps_failed_draft_and_uses_first_line_as_title(self):
-        window = self.make_window()
-        window.navigation.setCurrentRow(window.LIBRARY)
-        self.until_idle(window)
-        page = window.knowledge_page
-        original_exec = QDialog.exec
-        captured = []
-        def enter(dialog):
-            body = dialog.findChild(QTextEdit)
-            body.setPlainText("自动标题\n第二行")
-            buttons = dialog.findChild(QDialogButtonBox)
-            QTimer.singleShot(0, lambda: buttons.button(QDialogButtonBox.StandardButton.Save).click())
-            timer = QTimer(dialog)
-            timer.setSingleShot(True)
-            def timeout():
-                captured.append((body.toPlainText(), buttons.isEnabled()))
-                dialog.reject()
-            timer.timeout.connect(timeout)
-            timer.start(2500)
-            result = original_exec(dialog)
-            timer.stop()
-            return result
-        with patch.object(QDialog, "exec", enter), patch.object(page.index, "add_note", side_effect=UserError("不能写入")), patch.object(QMessageBox, "information"):
-            page.new_note()
-        self.assertEqual(captured, [("自动标题\n第二行", True)])
-        with patch.object(QDialog, "exec", enter):
-            page.new_note()
-        self.until_idle(window)
-        target = page.index.root / "02-知识/00-收件箱/自动标题.md"
-        self.assertIn("自动标题\n第二行", target.read_text(encoding="utf-8"))
 
     def test_plan_dialog_saves_before_closing_and_returns_to_category(self):
         window = self.make_window()

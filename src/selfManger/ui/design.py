@@ -145,7 +145,7 @@ def stylesheet(legacy, mode):
     for key, value in values.items():
         overrides = overrides.replace("@" + key + "@", value)
     # Page-specific rules previously gave primary actions conflicting colors.
-    pages = ("TodayPage", "PlanningDashboard", "PlanRecordsPanel", "ProjectPage", "KnowledgePage", "SafetyPage", "SettingsPage")
+    pages = ("TodayPage", "PlanningDashboard", "PlanRecordsPanel", "ProjectPage", "SafetyPage", "SettingsPage")
     scopes = ["QPushButton[primary=\"true\"]", "QDialog QPushButton[primary=\"true\"]",
               "QWidget#PlanningDashboard QFrame#PlanHero QPushButton[primary=\"true\"]",
               "QDialog#PlanEntryDialog QPushButton[primary=\"true\"]"]
@@ -159,24 +159,6 @@ def stylesheet(legacy, mode):
 
 _QSS = """
 QWidget { font-family: "Microsoft YaHei UI", "Segoe UI", "Noto Sans SC"; color: @text@; font-size: 13px; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch:has-children:closed { image: url("@assets@/chevron-right-@arrow@.svg"); }
-QWidget#KnowledgePage QFrame#KnowledgeEmptyCard { background: @surface@; border: 1px solid @border@; border-radius: 16px; }
-QWidget#KnowledgePage QLabel#KnowledgeEmptyIcon { background: @accent_soft@; color: @accent_ink@; border-radius: 14px; font-size: 18px; font-weight: 700; }
-QWidget#KnowledgePage QLabel#KnowledgeEmptyTitle { color: @text@; font-size: 18px; font-weight: 700; }
-QWidget#KnowledgePage QLabel#KnowledgeEmptyDescription { color: @muted@; font-size: 12px; }
-QWidget#KnowledgePage QPushButton#KnowledgeEmptyAction { min-height: 32px; padding: 6px 18px; }
-QWidget#KnowledgePage QWidget#KnowledgePanel { background: @surface@; border: 1px solid @border@; border-radius: 14px; }
-QWidget#KnowledgePage QSplitter#KnowledgeWorkspace::handle { background: transparent; width: 8px; }
-QWidget#KnowledgePage QFrame#KnowledgeLocation { background: @soft@; border: 1px solid @border@; border-radius: 10px; }
-QWidget#KnowledgePage QLabel#KnowledgeLocationIcon { color: @accent_ink@; font-size: 17px; }
-QWidget#KnowledgePage QLabel#KnowledgeLocationCaption { color: @muted@; font-size: 10px; }
-QWidget#KnowledgePage QLabel#KnowledgeLocationPath { color: @text@; font-size: 11px; font-weight: 600; }
-QWidget#KnowledgePage QPushButton#KnowledgeLocationOpen { min-height: 24px; padding: 3px 9px; border-radius: 7px; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item { color: @secondary@; padding: 6px 10px; margin: 1px 2px; border-radius: 7px; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item:selected { background: @accent_soft@; color: @accent_ink@; font-weight: 600; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item { color: @secondary@; padding: 5px 6px; margin: 1px 2px; border-radius: 7px; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item:selected { background: @accent_soft@; color: @accent_ink@; font-weight: 600; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch:has-children:open { image: url("@assets@/chevron-@arrow@.svg"); }
 QMainWindow, QWidget#Content, QWidget#DashboardBody, QWidget#SettingsBody { background: @canvas@; }
 QWidget#Sidebar { background: @sidebar@; border-right: 1px solid @border@; }
 QWidget#Sidebar QLabel#Brand { color: @sidebar_brand@; font-size: 16px; font-weight: 700; }
@@ -359,25 +341,6 @@ QDialog#KnowledgeCollectDialog QFrame#KnowledgeCollectFooter { border-top: 1px s
 QDialog#KnowledgeCollectDialog QDialogButtonBox QPushButton { min-width: 78px; padding: 8px 14px; }
 
 /* Knowledge, Agent and protection workspace surfaces share semantic tokens. */
-QWidget#KnowledgePage, QWidget#SafetyPage { background: @canvas@; }
-QWidget#KnowledgePage QLabel#Title { font-size: 26px; font-weight: 700; color: @text@; }
-QWidget#KnowledgePage QLineEdit#KnowledgeCapture { background: @soft@; border-color: @border@; border-radius: 9px; }
-QWidget#KnowledgePage QLineEdit#KnowledgeCapture:focus { background: @surface@; border-color: @accent@; }
-QWidget#KnowledgePage QTextBrowser, QWidget#KnowledgePage QListWidget, QWidget#KnowledgePage QTreeWidget#KnowledgeTree { background: @surface@; color: @text@; border-color: @border@; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick, QWidget#KnowledgePage QListWidget#KnowledgeCards { background: transparent; border: none; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item { padding: 4px 10px; margin: 0px 2px; border: none; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item:hover:!selected, QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item:hover:!selected { background: @soft@; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch:selected { background: @accent_soft@; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles { background: @surface@; alternate-background-color: @soft@; border: none; color: @text@; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles QHeaderView::section { background: @soft@; color: @muted@; border-bottom: 1px solid @border@; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles::item { border-bottom: 1px solid @border@; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles::item:selected { background: @accent_soft@; color: @accent_ink@; }
-QWidget#KnowledgePage QTabWidget::pane { border: none; background: @surface@; }
-QWidget#KnowledgePage QTabBar::tab { padding: 8px 8px; }
-QWidget#KnowledgePage QToolButton[primary="true"] { background: @accent@; border-color: @accent@; color: #ffffff; }
-QWidget#KnowledgePage QToolButton[primary="true"]:hover { background: @accent_hover@; }
-QWidget#KnowledgePage QToolButton[primary="true"]:pressed { background: @accent_pressed@; }
-QWidget#KnowledgePage QToolButton[primary="true"]:disabled { background: @border_strong@; border-color: @border_strong@; }
 QWidget#SafetyPage QFrame#SafetyMetric, QWidget#SafetyPage QFrame#SafetyChoice { background: @surface@; border: 1px solid @border@; border-radius: 12px; }
 QWidget#SafetyPage QFrame#SafetyMetric[metricRole="attention"] { background: @warning_soft@; border-color: @border@; }
 QWidget#SafetyPage QLabel#SafetyMetricValue { color: @text@; font-size: 22px; font-weight: 700; }
@@ -425,32 +388,7 @@ QWidget#SafetyPage QTabWidget#SafetyDetailTabs QTabBar::tab:selected { color: @a
 QWidget#SafetyPage QTabWidget#SafetyDetailTabs QLabel#SafetyMetricValue { font-size: 18px; }
 
 /* Knowledge navigation: complete quick views and continuous topic selection. */
-QWidget#KnowledgePage QLabel#KnowledgeVaultName { background: @soft@; color: @muted@; border-radius: 7px; padding: 7px 8px; font-size: 11px; }
-QWidget#KnowledgePage QLabel#KnowledgeNavigationHeading { color: @muted@; font-size: 11px; font-weight: 600; padding: 4px 2px 0px 2px; }
-QWidget#KnowledgePage QPushButton#KnowledgeRootButton { min-height: 24px; padding: 3px; border: none; background: transparent; border-radius: 7px; }
-QWidget#KnowledgePage QPushButton#KnowledgeRootButton:hover { background: @soft@; }
-QWidget#KnowledgePage QPushButton#KnowledgeNewTopic { background: @accent_soft@; border-color: @border@; color: @accent_ink@; font-weight: 600; padding: 6px 10px; min-height: 22px; border-radius: 8px; }
-QWidget#KnowledgePage QPushButton#KnowledgeNewTopic:hover { background: @soft@; border-color: @accent@; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick { background: transparent; border: none; padding: 0px; outline: none; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item { color: @secondary@; margin: 0px; padding: 5px 8px; border: none; border-radius: 8px; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item:selected { background: @accent_soft@; color: @accent_ink@; font-weight: 600; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree { background: transparent; border: none; padding: 0px; outline: none; show-decoration-selected: 1; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item { color: @secondary@; min-height: 26px; padding: 5px 4px; margin: 0px; border: none; border-radius: 0px; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item:selected, QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch:selected { background: @accent_soft@; color: @accent_ink@; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch:hover:!selected { background: @soft@; }
 
-QWidget#KnowledgePage QWidget#KnowledgePanel[knowledgeRole="sidebar"] { background: transparent; border: none; border-radius: 0px; }
-QWidget#KnowledgePage QFrame#KnowledgeEmptyCard { background: transparent; border: none; }
-QWidget#KnowledgePage QLabel#KnowledgeEmptyTitle { font-size: 22px; font-weight: 700; color: @text@; }
-QWidget#KnowledgePage QLabel#KnowledgeEmptyDescription { font-size: 13px; color: @secondary@; padding: 2px 0px 8px 0px; }
-QWidget#KnowledgePage QLabel#KnowledgeWelcomeSteps { color: @muted@; font-size: 11px; padding-top: 12px; }
-QWidget#KnowledgePage QFrame#KnowledgeLocation { background: transparent; border: none; border-radius: 0px; }
-QWidget#KnowledgePage QLabel#KnowledgeLocationPath { color: @muted@; font-size: 11px; font-weight: 400; }
-QWidget#KnowledgePage QPushButton#KnowledgeLocationOpen { background: transparent; border: none; color: @accent_ink@; padding: 2px 4px; }
-QWidget#KnowledgePage QPushButton#KnowledgeDetailBack { background: transparent; border: none; color: @accent_ink@; padding: 3px 0px; text-align: left; }
-QWidget#KnowledgePage QTextBrowser { border: none; background: @surface@; }
-QWidget#KnowledgePage QLabel#KnowledgeVaultName { background: transparent; padding: 0px 2px; color: @muted@; }
-QWidget#KnowledgePage QLineEdit#KnowledgeCapture { background: @soft@; border-color: @border@; border-radius: 9px; padding: 7px 10px; }
 
 QWidget#PlanningDashboard QFrame#PlanHero { background: transparent; border: none; border-radius: 0px; }
 QWidget#PlanningDashboard QFrame#TodayCard[planSection="daily"] { background: @surface@; border: 1px solid @border@; border-radius: 12px; }
@@ -464,15 +402,6 @@ QWidget#PlanRecordsPanel QWidget#PlanDetailContent { background: @surface@; }
 QWidget#PlanRecordsPanel QFrame#PlanDetailTitleCard { border: none; background: @surface@; }
 QWidget#PlanRecordsPanel QFrame#PlanDetailMetadata { border: none; background: @soft@; }
 QWidget#PlanRecordsPanel QTextBrowser#PlanDetailBody { border: none; }
-QWidget#KnowledgePage QLabel#KnowledgeDetailTitle { font-size: 20px; font-weight: 700; color: @text@; padding: 2px 0px 6px 0px; }
-QWidget#KnowledgePage QSplitter#KnowledgeReadingWorkspace::handle { background: transparent; width: 12px; height: 12px; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles QHeaderView::section { background: @surface@; padding: 10px 8px; border: none; border-bottom: 1px solid @border@; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles::item { padding: 8px; border: none; border-bottom: 1px solid @border@; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item { border-radius: 7px; margin: 2px 0px; }
-QWidget#KnowledgePage QToolButton { padding: 8px 12px; border: 1px solid @border_strong@; border-radius: 7px; background: @surface@; color: @secondary@; }
-QWidget#KnowledgePage QToolButton:hover { background: @soft@; }
-QWidget#KnowledgePage QPushButton#KnowledgeDetailBack { color: @muted@; font-size: 12px; padding: 4px; }
-QWidget#KnowledgePage QTabWidget QTabBar::tab { padding: 9px 12px; }
 
 /* Personal action center: time navigation, a readable list and an optional drawer. */
 QWidget#ActionPage { background: @canvas@; }

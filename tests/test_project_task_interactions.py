@@ -12,7 +12,6 @@ from tests.support import evidence_root
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
 from selfManger.storage import Store
-from selfManger.knowledge import KnowledgeIndex
 from selfManger.domain import UserError
 from selfManger.ui.projects import ProjectDialog
 from selfManger.ui import projects
@@ -75,53 +74,15 @@ class ProjectTaskInteractionTests(unittest.TestCase):
                 return row
         self.fail("shared task not shown")
 
-    def test_project_related_materials_come_from_knowledge_metadata(self):
-        window, page, workspace, project = self.seed()
-        vault = self.root / "knowledge"
-        notes = vault / "02-知识"
-        notes.mkdir(parents=True)
-        (notes / "关联资料.md").write_text("# 关联资料\n", encoding="utf-8")
-        (notes / "无关联资料.md").write_text("# 无关联资料\n", encoding="utf-8")
-        window.store.set_setting("obsidian_vault_root", str(vault))
-        index = KnowledgeIndex(window.store, vault)
-        index.update_metadata("02-知识/关联资料.md", projects=[project])
-
-        with patch.object(KnowledgeIndex, "scan", side_effect=AssertionError("project refresh rescanned the Vault")):
-            page.refresh()
-            self.settle(window)
-
-        self.assertEqual([entry["name"] for entry in page.project_knowledge], ["关联资料"])
-        self.assertEqual(page.related_list.count(), 1)
-        related = page.related_list.item(0)
-        self.assertIn("关联资料", related.text())
-        self.assertEqual(related.data(Qt.ItemDataRole.UserRole), ("knowledge", "02-知识/关联资料.md"))
-
-    def test_project_detail_survives_corrupt_knowledge_metadata_and_task_read_failure(self):
+    def test_project_detail_survives_linked_task_read_failure(self):
         window, _page, workspace, project = self.seed()
-        vault = self.root / "knowledge-partial"
-        folder = vault / "02-知识"
-        folder.mkdir(parents=True)
-        (folder / "关联资料.md").write_text("# 关联资料\n", encoding="utf-8")
-        (folder / "损坏资料.md").write_text("# 损坏资料\n", encoding="utf-8")
-        window.store.set_setting("obsidian_vault_root", str(vault))
-        index = KnowledgeIndex(window.store, vault)
-        index.scan()
-        index.update_metadata("02-知识/关联资料.md", projects=[project])
-        index.update_metadata("02-知识/损坏资料.md", projects=[])
-        with window.store.connect() as db:
-            db.execute("UPDATE knowledge_metadata SET projects=? WHERE root_id=? AND relative_path=?",
-                       ("{invalid", index.root_id, "02-知识/损坏资料.md"))
-
         with patch("selfManger.project_details.ActionCenter.project_tasks",
                    side_effect=sqlite3.DatabaseError("injected query failure")):
             report = ProjectDetailReader(window.store, workspace.root).read(
                 project, "active", ("agent/STATUS.md", "agent/TASKS.md", "agent/HANDOFF.md"),
                 TaskContext(), record_use=False)
 
-        self.assertEqual([item["name"] for item in report["knowledge_resources"]], ["关联资料"])
         self.assertEqual(report["linked_tasks"], [])
-        self.assertTrue(any("知识库有 1 条关联元数据异常，已跳过（JSONDecodeError）" in error
-                            for error in report["errors"]))
         self.assertTrue(any("关联行动读取失败（DatabaseError）" in error for error in report["errors"]))
         self.assertNotIn("error", report["documents"][0])
 

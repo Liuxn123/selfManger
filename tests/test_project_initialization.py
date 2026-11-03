@@ -43,8 +43,6 @@ class InitializationTests(unittest.TestCase):
         (skill / "assets").mkdir()
         (skill / "assets/data.bin").write_bytes(bytes(range(256)))
         (skill / "empty").mkdir()
-        note = sources / "knowledge.md"
-        note.write_text("# original knowledge\n", encoding="utf-8")
         templates = self.workspace.root / "agent/templates"
         templates.mkdir()
         original_rules = "# 自定义基础规则\n不得执行部署。\n"
@@ -52,8 +50,7 @@ class InitializationTests(unittest.TestCase):
         template = copy.deepcopy(BUILTIN_TEMPLATES[0])
         template["files"] = {"docs/开发说明.md": "# {{NAME}}\n{{GOAL}}\n{{ID}}\n"}
         selection = {"template": template, "rules": "## 开发规范\n使用现有环境。",
-                     "skills": [{"name": "skill-one", "path": str(skill), "agent": "existing-agent"}],
-                     "knowledge": [{"name": "knowledge", "path": str(note)}]}
+                     "skills": [{"name": "skill-one", "path": str(skill), "agent": "existing-agent"}]}
         result = self.workspace.create("样例项目", "交付可核验结果", False, self.context, "sample", selection)
         project = Path(result["directory"])
         config = json.loads((project / ".selfManger/config.json").read_text(encoding="utf-8"))
@@ -76,7 +73,6 @@ class InitializationTests(unittest.TestCase):
         self.assertTrue((copied / "empty").is_dir())
         self.assertIn(".agents/skills/skill-one/SKILL.md", rules)
         self.assertEqual((skill / "SKILL.md").read_text(encoding="utf-8"), "# existing skill\n")
-        self.assertEqual(note.read_text(encoding="utf-8"), "# original knowledge\n")
         self.assertEqual((templates / "AGENTS.md").read_text(encoding="utf-8"), original_rules)
         self.assertIn(result["project_id"], (project / "docs/开发说明.md").read_text(encoding="utf-8"))
         self.assertFalse((project / ".selfManger/memory.md").exists())
@@ -127,13 +123,15 @@ class InitializationTests(unittest.TestCase):
             self.workspace.create("missing", "goal", False, self.context, "missing", selection)
         self.assertEqual(self.workspace.registry()["issued_ids"], [])
 
-    def test_duplicate_resource_is_reused_and_credential_url_is_rejected(self):
-        entry = {"name": "same", "path": str(self.fixture)}
-        selection = validate_selection({"knowledge": [entry, entry]})
-        self.assertEqual(len(selection["knowledge"]), 1)
-        for url in ("file:///etc/passwd", "https://user:password@example.com", "https://[", "https://"):
-            with self.subTest(url=url), self.assertRaises(UserError):
-                validate_selection({"knowledge": [{"name": "url", "url": url}]})
+    def test_duplicate_skill_is_reused_and_knowledge_selection_is_retired(self):
+        skill = self.fixture / "skills" / "same"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("# Existing", encoding="utf-8")
+        entry = {"name": "same", "path": str(skill)}
+        selection = validate_selection({"skills": [entry, entry]})
+        self.assertEqual(len(selection["skills"]), 1)
+        with self.assertRaises(UserError):
+            validate_selection({"knowledge": [{"name": "retired", "path": str(skill)}]})
 
     def test_default_creation_and_duplicate_creation_preserve_config(self):
         result = self.workspace.create("default", "goal", False, self.context, "default")

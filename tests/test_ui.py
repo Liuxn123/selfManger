@@ -65,7 +65,7 @@ class UITests(unittest.TestCase):
         dialog = GuideDialog(self.window)
         for index in range(dialog.sections.count()):
             label = dialog.sections.item(index).text()
-            self.assertFalse(dialog.viewer.document().find(f"{index + 1}. {label}").isNull(), label)
+            self.assertFalse(dialog.viewer.document().find(label).isNull(), label)
         dialog.close()
 
     def test_all_pages_navigate_and_forms_fit_at_minimum_window_size(self):

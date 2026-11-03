@@ -253,30 +253,6 @@ QTextBrowser#ProjectMarkdownPreview { border: 1px solid #e7ecf5; border-radius: 
 QListWidget#ProjectNotesList { background: #ffffff; border: 1px solid #e7ecf5; border-radius: 10px; padding: 6px; }
 QListWidget#ProjectNotesList::item { padding: 10px 11px; margin: 2px 0px; border: 1px solid transparent; border-radius: 7px; color: #405575; }
 QListWidget#ProjectNotesList::item:selected { background: #edf4ff; border-color: #b8d0ff; color: #1f5fbf; }
-QWidget#KnowledgePage { background: #f5f6fb; }
-QWidget#KnowledgePage QSplitter::handle { background: #e9edf5; width: 5px; }
-QWidget#KnowledgePage QWidget#KnowledgePanel { background: #ffffff; border: 1px solid #e7ecf5; border-radius: 13px; }
-QWidget#KnowledgePage QListWidget, QWidget#KnowledgePage QTextBrowser { background: #ffffff; border: 1px solid #e7ecf5; border-radius: 10px; padding: 5px; }
-QWidget#KnowledgePage QListWidget::item { padding: 8px; border-bottom: 1px solid #eef1f6; }
-QWidget#KnowledgePage QListWidget::item:selected { background: #edf4ff; color: #1769e8; border-radius: 6px; }
-QWidget#KnowledgePage QPushButton { min-height: 28px; padding: 5px 8px; }
-QWidget#KnowledgePage QToolButton[primary="true"] { background: #2878f0; color: #ffffff; border: 1px solid #2878f0; border-radius: 8px; padding: 8px 14px; font-weight: 650; }
-QWidget#KnowledgePage QToolButton[primary="true"]:hover { background: #1d68dc; }
-QWidget#KnowledgePage QTabBar::tab { padding: 8px 12px; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree { background: #ffffff; border: none; padding: 0px; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item { min-height: 32px; padding: 3px 4px; border: none; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::item:selected { background: #edf4ff; color: #1769e8; border-radius: 0px; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch { background: transparent; border: none; }
-QWidget#KnowledgePage QTreeWidget#KnowledgeTree::branch:selected { background: #edf4ff; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick { border: none; padding: 0px; }
-QWidget#KnowledgePage QListWidget#KnowledgeQuick::item { border: none; padding: 4px 8px; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles { border: none; border-radius: 0px; selection-background-color: #edf4ff; selection-color: #173d76; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles::item { padding: 8px 6px; border-bottom: 1px solid #eef1f6; }
-QWidget#KnowledgePage QTableWidget#KnowledgeFiles QHeaderView::section { background: #ffffff; color: #71809e; padding: 10px 6px; border: none; border-bottom: 1px solid #e7ecf5; }
-QWidget#KnowledgePage QListWidget#KnowledgeCards { border: none; padding: 0px; background: transparent; }
-QWidget#KnowledgePage QListWidget#KnowledgeCards::item { border: none; margin: 0px; padding: 0px; background: transparent; }
-QWidget#KnowledgePage QListWidget#KnowledgeCards::item:selected { background: #edf4ff; border-color: #8eb6ff; }
-QWidget#KnowledgePage QLabel#KnowledgeEmpty { color: #71809e; padding: 30px; }
 QWidget#SafetyPage { background: #f5f6fb; }
 QWidget#SafetyPage QLabel#Title { font-size: 25px; }
 QWidget#SafetyPage QFrame#SafetyAttention { background: #fff5e7; border: 1px solid #f0dfc0; border-radius: 10px; }

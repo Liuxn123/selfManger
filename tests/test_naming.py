@@ -2,7 +2,6 @@
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import hashlib
 import json
 import re
 import shutil
@@ -13,11 +12,9 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from selfManger.knowledge import KnowledgeIndex
 from selfManger.naming import document_stem, is_legacy_name, matches_identity, readable_name, temporary_path
 from selfManger.planbook import PlanBook
 from tests.legacy_plan_fixtures import write_legacy_plan
-from selfManger.storage import Store
 
 HASH_ONLY = re.compile(r"^[0-9a-f]{16,64}$")
 
@@ -104,75 +101,6 @@ class PlanNamingTests(unittest.TestCase):
         self.assertEqual(json.loads((report / "manifest.json").read_text(encoding="utf-8"))["changes"], [])
         self.assertTrue(sidecar.is_file())
         self.assertTrue(bundle.is_file())
-
-
-class KnowledgeSidecarNamingTests(unittest.TestCase):
-    def setUp(self):
-        base = isolated_directory(self)
-        self.vault = base / "vault"
-        self.vault.mkdir()
-        self.index = KnowledgeIndex(Store(base / "data"), self.vault)
-        self.record_dir = self.vault / "99-系统/知识库索引/资源"
-        self.note = self.vault / "02-知识/示例笔记.md"
-        self.note.parent.mkdir(parents=True)
-        self.note.write_text("# 示例笔记\n\n正文\n", encoding="utf-8")
-
-    def test_sidecar_name_is_readable(self):
-        self.index.scan()
-        self.index.update_resource("02-知识/示例笔记.md", title="示例笔记")
-        self.assertFalse(self.record_dir.exists())
-        self.assertEqual(self.index.read_record("02-知识/示例笔记.md")["title"], "示例笔记")
-
-    def test_legacy_hash_sidecar_is_read_and_migrated_on_write(self):
-        relative = "02-知识/示例笔记.md"
-        legacy = self.record_dir / (hashlib.sha256(relative.encode("utf-8")).hexdigest() + ".json")
-        self.record_dir.mkdir(parents=True)
-        legacy.write_text(json.dumps({"version": 1, "relative": relative, "tags": ["旧标签"]}, ensure_ascii=False),
-                          encoding="utf-8")
-        self.assertEqual(self.index.read_record(relative)["tags"], ["旧标签"])
-        self.index.update_resource(relative, title="新标题")
-        self.assertTrue(legacy.is_file())
-        self.assertEqual(json.loads(legacy.read_text(encoding="utf-8"))["tags"], ["旧标签"])
-        self.assertEqual(self.index.read_record(relative)["title"], "新标题")
-        self.assertEqual(self.index.read_record(relative)["tags"], ["旧标签"])
-
-
-class BundleNamingTests(unittest.TestCase):
-    def setUp(self):
-        base = isolated_directory(self)
-        self.vault = base / "vault"
-        self.vault.mkdir()
-        self.index = KnowledgeIndex(Store(base / "data"), self.vault)
-        self.folder = self.vault / "02-知识/Java"
-        self.folder.mkdir(parents=True)
-        (self.folder / "a.md").write_text("# A\n", encoding="utf-8")
-
-    def test_bundle_file_is_readable_and_id_stays_findable(self):
-        reference = self.index.create_bundle("Java 学习资料", directory=str(self.folder))
-        identity = reference.split(":", 1)[1]
-        self.assertEqual(self.index.read_bundles([])[0]["id"], identity)
-        self.assertFalse((self.vault / "99-系统/知识库索引/资源组").exists())
-
-    def test_legacy_bundle_file_remains_readable(self):
-        identity = "topic-37867f8ce537fc5d5c3ef370a0a7d488"
-        directory = self.vault / "99-系统/知识库索引/资源组"
-        directory.mkdir(parents=True)
-        (directory / (identity + ".json")).write_text(json.dumps({
-            "version": 1, "id": identity, "title": "旧资源组", "folder": "02-知识", "members": [],
-            "entry": "", "active": True, "summary": "", "excluded": []}, ensure_ascii=False), encoding="utf-8")
-        bundles = self.index.read_bundles([])
-        self.assertEqual([value["id"] for value in bundles], [identity])
-        self.assertTrue((directory / (identity + ".json")).is_file())
-
-    def test_rename_to_new_title_moves_file_and_drops_the_old_name(self):
-        reference = self.index.create_bundle("Java 学习资料", directory=str(self.folder))
-        identity = reference.split(":", 1)[1]
-        entry = next(value for value in self.index.read_bundles([]) if value["id"] == identity)
-        self.index.save_bundle({**entry, "title": "Java 后端资料"})
-        directory = self.vault / "99-系统/知识库索引/资源组"
-        self.assertFalse(directory.exists())
-        self.assertEqual(next(value for value in self.index.read_bundles([]) if value["id"] == identity)["title"], "Java 后端资料")
-
 
 if __name__ == "__main__":
     unittest.main()

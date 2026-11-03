@@ -1,4 +1,5 @@
 import json
+import hashlib
 import os
 import sqlite3
 import subprocess
@@ -8,7 +9,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.support import TestDirectory
+from tests.support import TestDirectory, create_legacy_knowledge_schema
 from selfManger import archives
 from selfManger.application import ApplicationService
 from selfManger.combined_backup import capture
@@ -43,19 +44,20 @@ class CombinedBackupTests(unittest.TestCase):
 
     def test_encrypted_backup_restore_and_corruption_rejection(self):
         password = "test-password"
-        from selfManger.knowledge import KnowledgeIndex
-        knowledge = KnowledgeIndex(self.store, self.root)
         note = self.root / "knowledge-note.md"
         note.write_text("# Synthetic knowledge", encoding="utf-8")
-        knowledge.update_metadata("knowledge-note.md", tags=["backup-check"], favorite=True)
-        knowledge.update_resource("knowledge-note.md", title="SQLite knowledge", notes="preserved detail")
-        knowledge.create_bundle("SQLite bundle", members=["knowledge-note.md"])
         external = self.root.parent / "external-knowledge.txt"
         external.write_text("external source", encoding="utf-8")
-        knowledge.add_file(external, copy=False)
+        root_id = hashlib.sha256(str(self.root.resolve()).casefold().encode("utf-8")).hexdigest()
         with self.store.connect() as db:
+            create_legacy_knowledge_schema(db)
             db.execute("INSERT INTO knowledge_files VALUES (?,?,?,?,?,?,?,?)",
-                       (knowledge.root_id, "note.md", "note", "", "note", 1, 0, 0))
+                       (root_id, "knowledge-note.md", "knowledge-note.md", "", "note", 1, 0, 0))
+            db.execute("INSERT INTO knowledge_metadata(root_id,relative_path,tags,favorite,details) VALUES (?,?,?,?,?)",
+                       (root_id, "knowledge-note.md", '["backup-check"]', 1, '{"title":"SQLite knowledge","notes":"preserved detail"}'))
+            db.execute("INSERT INTO knowledge_bundles VALUES (?,?,?)", (root_id, "fixture", '{"title":"SQLite bundle"}'))
+            db.execute("INSERT INTO knowledge_references VALUES (?,?,?,?,?)",
+                       (root_id, 'external:"fixture"', str(external), "external.txt", ""))
             db.execute("INSERT INTO personal_markdown_documents VALUES (?,?,?,?,?,?,?)",
                        ("action", "missing-action", "today", str(self.personal), "missing.md", "hash", "now"))
         result = self.service.backup_overall(self.root / "backups", password, TaskContext())
@@ -161,8 +163,6 @@ class CombinedBackupTests(unittest.TestCase):
         self.assertTrue(result["verified"])
 
     def test_prepares_quarantined_overall_restore_without_touching_source(self):
-        from selfManger.knowledge import KnowledgeIndex
-
         project_task = self.store.add_planned_task(
             {"title": "虚构项目行动", "project_id": self.created["project_id"], "project_root": str(self.project)},
             "legacy:project:" + str(self.project) + ":fixture-task")
@@ -202,9 +202,13 @@ class CombinedBackupTests(unittest.TestCase):
         old_vault.mkdir()
         (old_vault / "note.md").write_text("# Knowledge", encoding="utf-8")
         self.store.set_setting("obsidian_vault_root", str(old_vault))
-        index = KnowledgeIndex(self.store, old_vault)
-        index.scan()
-        index.update_metadata("note.md", tags=["restore-tag"], favorite=True)
+        old_root_id = hashlib.sha256(str(old_vault.resolve()).casefold().encode("utf-8")).hexdigest()
+        with self.store.connect() as db:
+            create_legacy_knowledge_schema(db)
+            db.execute("INSERT INTO knowledge_files VALUES (?,?,?,?,?,?,?,?)",
+                       (old_root_id, "note.md", "note.md", "", "note", 10, 0, 0))
+            db.execute("INSERT INTO knowledge_metadata(root_id,relative_path,tags,favorite) VALUES (?,?,?,?)",
+                       (old_root_id, "note.md", '["restore-tag"]', 1))
 
         legacy_note = self.store.root / "work-summary.md"
         legacy_note.write_text("# Synthetic legacy work note\n", encoding="utf-8")
@@ -278,11 +282,10 @@ class CombinedBackupTests(unittest.TestCase):
                              str(destination / "personal/计划.md"))
             self.assertEqual(db.execute("SELECT root_path FROM personal_markdown_documents WHERE entity_id=?", (plan_id,)).fetchone()[0],
                              str(destination / "personal"))
-        restored_index = KnowledgeIndex(restored, new_vault)
-        restored_index.scan()
+        new_root_id = hashlib.sha256(str(new_vault.resolve()).casefold().encode("utf-8")).hexdigest()
         with restored.connect() as db:
             metadata = db.execute("SELECT tags,favorite FROM knowledge_metadata WHERE root_id=? AND relative_path='note.md'",
-                                  (restored_index.root_id,)).fetchone()
+                                  (new_root_id,)).fetchone()
         self.assertEqual(json.loads(metadata[0]), ["restore-tag"])
         self.assertEqual(metadata[1], 1)
 

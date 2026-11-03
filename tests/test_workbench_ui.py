@@ -1,4 +1,4 @@
-"""Current six-module workbench contracts; retired interfaces live in history/."""
+"""Current five-module workbench contracts; retired interfaces live in history/."""
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -35,11 +35,11 @@ class WorkbenchUITests(unittest.TestCase):
         self.settle(window)
         return window, workspace, created
 
-    def test_visible_navigation_and_default_page_match_current_seven_modules(self):
+    def test_visible_navigation_and_default_page_match_current_five_modules(self):
         window = self.make_window()
         visible = [window.navigation.item(i).text() for i in range(window.navigation.count())
                    if not window.navigation.item(i).isHidden()]
-        self.assertEqual(visible, ['今日工作台', '计划与待办', '项目管理', '工具与环境', '知识库', '数据安全', '设置'])
+        self.assertEqual(visible, ['今日工作台', '计划与待办', '项目管理', '数据安全', '设置'])
         self.assertIs(window.stack.currentWidget(), window.today_page)
         self.assertFalse(window.today_page.open_daily_button.isVisible())
         button = window.today_page.open_daily_button
@@ -50,36 +50,18 @@ class WorkbenchUITests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(button.isVisible())
             self.assertNotIn(button, QApplication.topLevelWidgets())
-        for index in (window.PLAN, window.PROJECT, window.TOOLS, window.LIBRARY, window.SAFETY, window.SETTINGS):
+        for index in (window.PLAN, window.PROJECT, window.SAFETY, window.SETTINGS):
             window.navigation.setCurrentRow(index)
             self.settle(window)
             self.assertEqual(window.stack.currentIndex(), index)
 
-    def test_tools_page_registers_and_opens_shortcuts_without_shell_execution(self):
-        from selfManger.ui.developer_tools import DeveloperToolsPage
-        from PySide6.QtGui import QDesktopServices
-
+    def test_removed_tools_module_has_no_navigation_or_page(self):
         window = self.make_window()
-        self.assertIsInstance(window.developer_tools_page, DeveloperToolsPage)
-        executable = self.root / 'fake-tool.exe'
-        executable.write_bytes(b'fixture')
-        registered = window.service.save_developer_tool({
-            'name': '本地工具', 'kind': 'application', 'target': str(executable), 'summary': '测试'
-        })
-        window.navigation.setCurrentRow(window.TOOLS)
-        self.settle(window)
-        page = window.developer_tools_page
-        self.assertEqual(page.diagnostics_grid.count(), 8)
-        self.assertTrue(all(page.diagnostics_grid.itemAt(index).widget().wordWrap()
-                            for index in range(page.diagnostics_grid.count())))
-        self.assertEqual(page.items.rowCount(), 1)
-        self.assertEqual(page.selected_id(), registered['id'])
-        with patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
-            page.open_tool()
-        open_url.assert_called_once()
-        window.service.remove_developer_tool(registered['id'])
-        page.refresh()
-        self.assertEqual(page.items.rowCount(), 0)
+        labels = [window.navigation.item(i).text() for i in range(window.navigation.count())]
+        self.assertNotIn("工具与环境", labels)
+        self.assertNotIn("知识库", labels)
+        self.assertFalse(hasattr(window, "developer_tools_page"))
+        self.assertEqual(window.navigation.count(), window.stack.count())
 
     def test_workbench_create_complete_and_refresh_sqlite_action_without_daily_markdown(self):
         window = self.make_window()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -14,7 +15,6 @@ from .domain import UserError
 from .portable import PREFIX, decode_paths
 from .project_workspaces import ProjectWorkspace
 from .storage import Store
-from .knowledge import knowledge_root_id
 
 BLOCKER_APPLICATION_ID = 1397573458
 BLOCKER_SCHEMA_VERSION = 2147483647
@@ -167,7 +167,8 @@ def _copy_personal_markdown(root: Path, destination: Path, rows: dict[str, dict]
 
 
 def _path_hash(path: str) -> str:
-    return knowledge_root_id(path)
+    canonical = Path(path).expanduser().resolve(strict=False)
+    return hashlib.sha256(str(canonical).casefold().encode("utf-8")).hexdigest()
 
 
 def restored_vault_root(restored_root: Path) -> str | None:

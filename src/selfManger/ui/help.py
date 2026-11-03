@@ -23,7 +23,7 @@ class GuideDialog(QDialog):
         self.sections.setFixedWidth(185)
         self.sections.addItems([
             "先看这里", "工作台", "项目", "阶段总结", "Agent",
-            "知识库", "数据安全", "Obsidian 联动", "工具与环境", "设置",
+            "数据安全", "项目文件与 Obsidian", "设置",
             "U 盘与换电脑", "长期行动、项目笔记与内置数据库备份", "常见问题",
         ])
         content.addWidget(self.sections)
@@ -45,7 +45,7 @@ class GuideDialog(QDialog):
         self.sections.setCurrentRow(0)
 
     def show_section(self, index: int) -> None:
-        heading = f"{index + 1}. {self.sections.item(index).text()}" if index >= 0 else ""
+        heading = self.sections.item(index).text() if index >= 0 else ""
         if not heading:
             return
         cursor = self.viewer.document().find(heading)

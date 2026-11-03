@@ -88,23 +88,6 @@ class UsabilityTests(unittest.TestCase):
         self.assertEqual(page.quick_create.plan.currentData(), "old1")
         self.assertIn("未找到", page.quick_create.plan.currentText())
 
-    def test_direct_import_copies_files_and_preserves_source(self):
-        window = self.make_window()
-        page = window.knowledge_page
-        window.navigation.setCurrentRow(window.LIBRARY)
-        self.until_idle(window)
-        source = self.root / "原始资料.txt"
-        source.write_text("原始内容\n第二行", encoding="utf-8")
-        with patch.object(page, "collect_resource") as collect:
-            page.import_files([str(source)])
-            self.until_idle(window)
-            collect.assert_not_called()
-        target = page.index.root / "02-知识/00-收件箱/原始资料.txt"
-        self.assertEqual(target.read_bytes(), source.read_bytes())
-        self.assertEqual(page.quick_filter, "inbox")
-        self.assertTrue(page.import_button.isVisible())
-        self.assertFalse(page.new_note_button.isVisible())
-
     def test_note_save_preserves_original_and_refuses_conflicts_and_escape(self):
         window = self.make_window()
         workspace, project, context = self.workspace(window)

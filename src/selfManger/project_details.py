@@ -5,7 +5,6 @@ from pathlib import Path
 
 from .action_center import ActionCenter
 from .domain import UserError
-from .knowledge import KnowledgeIndex, knowledge_root
 from .project_read_models import milestone_rows, overview_snapshot
 from .project_workspaces import ProjectWorkspace
 from .runtime import TaskContext
@@ -27,16 +26,6 @@ class ProjectDetailReader:
         management = workspace.project_detail_files(identity, document_paths, context)
         documents, errors = management["documents"], list(management["errors"])
         milestones = management["milestones"]
-        library_items = []
-        notes_root = knowledge_root(self.store)
-        if notes_root is not None:
-            try:
-                knowledge_errors = []
-                library_items = KnowledgeIndex(self.store, notes_root).project_resources(identity, knowledge_errors)
-                errors.extend(knowledge_errors)
-            except Exception as exc:
-                errors.append(f"知识库关联读取失败（{type(exc).__name__}）")
-
         status_text = documents[0]["text"]
         try:
             details = project_context(status_text, state)
@@ -62,7 +51,7 @@ class ProjectDetailReader:
                 used_at = ProjectWorkspace(self.root).record_project_use(identity)
             except (OSError, UserError) as exc:
                 errors.append("未能更新项目使用顺序：" + str(exc))
-        return {"documents": documents, "milestones": milestones, "knowledge_resources": library_items,
+        return {"documents": documents, "milestones": milestones,
                 "project_documents": management["project_documents"],
                 "project_documents_error": management["project_documents_error"],
                 "notes": management["notes"], "notes_error": management["notes_error"], "errors": errors,

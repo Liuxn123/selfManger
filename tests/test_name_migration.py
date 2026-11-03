@@ -96,13 +96,13 @@ class NameMigrationTests(unittest.TestCase):
 
     def test_note_reference_migration_preserves_import_identity_and_index(self):
         import hashlib
-        from selfManger.knowledge import KnowledgeIndex
+        from tests.support import create_legacy_knowledge_schema
         from selfManger.personal_documents import PersonalMarkdownDocuments
         from selfManger.workbench import render_document
         vault = self.root / "vault"
         old, new = vault / "Agent工作台", vault / "selfManger"
         new.mkdir(parents=True)
-        index = KnowledgeIndex(self.store, vault)
+        root_id = hashlib.sha256(str(vault.resolve()).casefold().encode("utf-8")).hexdigest()
         self.store.set_setting("legacy_task_import_v1", {"daily": str(old), "files": ["today.md"]})
         self.store.set_setting("legacy_daily_task_import_v2", {"root": str(old), "file_count": 1})
         self.store.set_setting("personal_plans_import:" + str(old), True)
@@ -122,15 +122,16 @@ class NameMigrationTests(unittest.TestCase):
                   "directory": "Agent工作台/group", "members": ["Agent工作台/note.md"], "excluded": [],
                   "entry": "Agent工作台/note.md", "active": True}
         with self.store.connect() as db:
-            db.execute("INSERT INTO knowledge_files VALUES (?,?,?,?,?,?,?,?)", (index.root_id, "Agent工作台/note.md", "note", "Agent工作台", "note", 1, 1, 0))
+            create_legacy_knowledge_schema(db)
+            db.execute("INSERT INTO knowledge_files VALUES (?,?,?,?,?,?,?,?)", (root_id, "Agent工作台/note.md", "note", "Agent工作台", "note", 1, 1, 0))
             db.execute("INSERT INTO knowledge_metadata(root_id,relative_path,tags,favorite,projects,agents,updated_at,details) VALUES (?,?,?,?,?,?,?,?)",
-                       (index.root_id, "Agent工作台/note.md", '["keep"]', 0, "[]", "[]", timestamp,
+                       (root_id, "Agent工作台/note.md", '["keep"]', 0, "[]", "[]", timestamp,
                         json.dumps({"archive_original": "Agent工作台/old.md", "related": ["Agent工作台/related.md"]}, ensure_ascii=False)))
             db.execute("INSERT INTO knowledge_references VALUES (?,?,?,?,?)",
-                       (index.root_id, reference_key, str(self.root / "external.bin"), "external.bin", "Agent工作台"))
-            db.execute("INSERT INTO knowledge_bundles VALUES (?,?,?)", (index.root_id, "fixture-bundle", json.dumps(bundle, ensure_ascii=False)))
+                       (root_id, reference_key, str(self.root / "external.bin"), "external.bin", "Agent工作台"))
+            db.execute("INSERT INTO knowledge_bundles VALUES (?,?,?)", (root_id, "fixture-bundle", json.dumps(bundle, ensure_ascii=False)))
             db.execute("INSERT INTO knowledge_legacy_imports VALUES (?,?,?,?,?)",
-                       (index.root_id, "kref:Agent工作台/ref.kref", timestamp, 1, 0))
+                       (root_id, "kref:Agent工作台/ref.kref", timestamp, 1, 0))
             db.execute("""INSERT INTO personal_plans
                 (id,title,notes,status,origin_path,created_at,updated_at) VALUES (?,?,?,'planned',?,?,?)""",
                 (plan_id, "保留原件", "旧正文", str(old / relative), timestamp, timestamp))
@@ -164,7 +165,7 @@ class NameMigrationTests(unittest.TestCase):
             bundle_record = json.loads(db.execute("SELECT record FROM knowledge_bundles WHERE bundle_id='fixture-bundle'").fetchone()[0])
             self.assertEqual((bundle_record["folder"], bundle_record["directory"], bundle_record["members"]),
                              ("selfManger", "selfManger/group", ["selfManger/note.md"]))
-            self.assertEqual(db.execute("SELECT source_kind FROM knowledge_legacy_imports WHERE root_id=? AND source_kind LIKE 'kref:%'", (index.root_id,)).fetchone()[0],
+            self.assertEqual(db.execute("SELECT source_kind FROM knowledge_legacy_imports WHERE root_id=? AND source_kind LIKE 'kref:%'", (root_id,)).fetchone()[0],
                              "kref:selfManger/ref.kref")
             self.assertEqual(db.execute("SELECT origin_path FROM personal_plans WHERE id=?", (plan_id,)).fetchone()[0], str(new / relative))
             self.assertEqual(db.execute("SELECT root_path FROM personal_markdown_documents WHERE entity_id=?", (plan_id,)).fetchone()[0], str(new))
@@ -180,13 +181,14 @@ class NameMigrationTests(unittest.TestCase):
         self.assertEqual((migrated_plan["title"], migrated_plan["notes"]), ("搬迁后外部修改", "搬迁后正文"))
 
     def test_note_reference_migration_stops_on_existing_destination_import_marker(self):
-        from selfManger.knowledge import KnowledgeIndex
+        from tests.support import create_legacy_knowledge_schema
         vault = self.root / "vault-conflict"
         old, new = vault / "Agent工作台", vault / "selfManger"
         new.mkdir(parents=True)
-        KnowledgeIndex(self.store, vault)
         self.store.set_setting("personal_plans_import:" + str(old), True)
         self.store.set_setting("personal_plans_import:" + str(new), True)
+        with self.store.connect() as db:
+            create_legacy_knowledge_schema(db)
         snapshot = self.root / "conflict-snapshot.sqlite"
         with self.assertRaisesRegex(RuntimeError, "Destination already has a personal-plan import marker"):
             migration.migrate_workbench_references(self.store.path, old, new, snapshot, vault, apply=True)

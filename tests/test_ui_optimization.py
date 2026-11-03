@@ -93,10 +93,10 @@ class UIOptimizationTests(unittest.TestCase):
         chart.resize(260, 142)
         self.assertFalse(chart.grab().isNull())
 
-    def test_seven_pages_without_obsolete_dashboard_and_live_task_counts(self):
+    def test_main_pages_without_removed_modules_and_live_task_counts(self):
         window = self.make_window()
-        self.assertEqual(window.stack.count(), 7)
-        self.assertEqual([page.kinds for page in window.resource_pages], [["project", "vault"]])
+        self.assertEqual(window.stack.count(), 5)
+        self.assertEqual([page.kinds for page in window.resource_pages], [["project"]])
         self.assertEqual(len(window.findChildren(type(window.resource_pages[0]))), 1)
         self.assertIs(window.stack.widget(window.SETTINGS), window.settings_page)
         self.assertFalse(hasattr(window, "health_table"))
@@ -109,25 +109,6 @@ class UIOptimizationTests(unittest.TestCase):
         page.projects = [{"state": "completed"}, {"state": "paused"}]
         page.render_projects({"errors": [], "watches": []})
         self.assertFalse(hasattr(page, "project_chart"))
-
-    def test_cards_skip_shell_icons_and_table_still_looks_up_icons(self):
-        window = self.make_window()
-        page = window.knowledge_page
-        window.navigation.setCurrentRow(window.LIBRARY)
-        self.until_idle(window)
-        self.assertFalse(hasattr(page, "type_chart"))
-        page.toggle_view()
-        with patch.object(page.file_icon_provider, "icon", wraps=page.file_icon_provider.icon) as icons:
-            page.render_items()
-            icons.assert_not_called()
-            page.search.setText("检索标记")
-            page.render_items()
-            self.assertEqual(len(page.shown), 1)
-            identity = page.selected()["relative"]
-            page.toggle_view()
-            self.assertEqual(page.selected()["relative"], identity)
-            self.assertGreater(icons.call_count, 0)
-            self.assertFalse(page.file_list.item(0, 0).icon().isNull())
 
     def test_task_checkbox_refreshes_chart_from_persisted_task(self):
         window = self.make_window()
@@ -161,28 +142,3 @@ class UIOptimizationTests(unittest.TestCase):
         self.assertEqual(window.store.planned_task(task["id"])["status"], "planned")
         self.assertEqual(page.tasks.item(0).checkState(), Qt.CheckState.Unchecked)
         self.assertIn("0/1", page.focus.fraction.text().replace(" ", ""))
-
-    def test_bundle_member_search_and_archived_filter_survive_early_filtering(self):
-        window = self.make_window()
-        page = window.knowledge_page
-        window.navigation.setCurrentRow(window.LIBRARY)
-        self.until_idle(window)
-        note = next(entry for entry in page.items if entry.get("suffix") == ".md")
-        member = dict(note, search_text="独特内部标记")
-        bundle = dict(note, kind="bundle", name="组合资料", relative="bundle:test",
-                      search_text="", members=[member], bundle_record={}, entry_relative=note["relative"])
-        page.items.append(bundle)
-        page.search.setText("独特内部标记")
-        page.render_items()
-        self.assertEqual([entry["relative"] for entry in page.shown], ["bundle:test"])
-        self.assertEqual(bundle["matched_members"], [note["relative"]])
-        bundle["archived"] = True
-        page.render_items()
-        self.assertEqual(page.shown, [])
-        page.quick_filter = "archived"
-        page.render_items()
-        self.assertEqual([entry["relative"] for entry in page.shown], ["bundle:test"])
-
-
-if __name__ == "__main__":
-    unittest.main()
