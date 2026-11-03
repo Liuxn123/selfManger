@@ -1168,16 +1168,7 @@ class ActionPage(QWidget):
             self.quick_create.load_document(*record)
 
     def open_recent_in_obsidian(self, item):
-        value = item.data(Qt.ItemDataRole.UserRole)
-        if not value:
-            return
-        kind, record = value
-        entity_type = "review" if kind == "review" else "plan" if kind in {"longterm", "project"} else "action"
-        path = self.service.documents.path(entity_type, record["id"])
-        if path and Path(path).is_file():
-            self.window.today_page.open_obsidian(Path(path))
-        else:
-            self.open_recent_document(item)
+        self.open_recent_document(item)
 
     def save_quick_document(self):
         if self.saving:

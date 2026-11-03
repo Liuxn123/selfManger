@@ -17,6 +17,19 @@ BASE_RULES = """## 开发规范
 - 保留已有内容与修改；未知写待核验，不编造结果。
 - 按风险验证，说明改动、验证与未完成项。
 """
+PROJECT_DIRECTORY_PROFILES = {
+    "general": (),
+    "code": ("src", "tests", "scripts"),
+    "data": ("数据/原始", "数据/处理", "notebooks", "src", "报告"),
+    "research": ("研究", "报告", "参考资料"),
+    "content": ("素材", "输出"),
+}
+PROJECT_TYPE_PROFILES = {
+    "Python": "code", "Web": "code", "桌面应用": "code",
+    "数据分析": "data", "研究/报告": "research", "内容/设计": "content",
+}
+MANAGEMENT_DIRECTORIES = ("agent", "笔记", "任务", "文档")
+VAULT_DIRECTORIES = MANAGEMENT_DIRECTORIES
 BUILTIN_TEMPLATES = (
     {"schema_version": 1, "id": "general", "name": "通用项目", "rules": BASE_RULES, "files": {}},
 )
@@ -53,6 +66,8 @@ def validate_template(value: dict) -> dict:
             raise UserError("模板文件路径无效或指向隐藏配置目录：" + relative)
         if parts[0].casefold() in RESERVED:
             raise UserError("模板不能覆盖项目管理文件：" + relative)
+        if relative.casefold() == "任务/项目任务.md":
+            raise UserError("模板不能覆盖由 SQLite 生成的项目任务备份：" + relative)
         folded = relative.casefold()
         if folded in paths or any(folded.startswith(p + "/") or p.startswith(folded + "/") for p in paths):
             raise UserError("模板文件路径重复或文件/目录冲突：" + relative)
@@ -105,7 +120,7 @@ def save_template(path: Path, value: dict) -> Path:
 def validate_selection(value: dict | None, *, check_sources=False) -> dict:
     if value is None:
         value = {"template": copy.deepcopy(BUILTIN_TEMPLATES[0])}
-    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "project_type", "technology_stack"}:
+    if not isinstance(value, dict) or set(value) - {"template", "rules", "skills", "project_type", "technology_stack", "vault_subdirs"}:
         raise UserError("项目初始化选择格式无效。")
     template = validate_template(value.get("template", BUILTIN_TEMPLATES[0]))
     rules = _text(value.get("rules", template["rules"]), "开发规范")
@@ -113,8 +128,17 @@ def validate_selection(value: dict | None, *, check_sources=False) -> dict:
         raise UserError("选定规范和模板文件内容总计不能超过 500000 字符。")
     project_type = _text(value.get("project_type", "通用项目"), "项目类型", 80).strip() or "通用项目"
     technology_stack = _text(value.get("technology_stack", "待补充"), "开发技术栈", 240).strip() or "待补充"
+    profile = PROJECT_TYPE_PROFILES.get(project_type, "general")
+    vault_subdirs = value.get("vault_subdirs", list(VAULT_DIRECTORIES))
+    if (not isinstance(vault_subdirs, list) or len(vault_subdirs) > len(VAULT_DIRECTORIES)
+            or any(not isinstance(name, str) or name not in VAULT_DIRECTORIES for name in vault_subdirs)
+            or len(set(vault_subdirs)) != len(vault_subdirs) or "agent" not in vault_subdirs):
+        raise UserError("Obsidian 项目入口只能选择已批准的轻量管理目录，并且必须包含 agent。")
     result = {"template": template, "rules": rules, "skills": [],
-              "project_type": project_type, "technology_stack": technology_stack}
+              "project_type": project_type, "technology_stack": technology_stack,
+              "project_profile": profile,
+              "project_directories": list(PROJECT_DIRECTORY_PROFILES[profile]),
+              "vault_subdirs": list(vault_subdirs)}
     for kind in ("skills",):
         entries = value.get(kind, [])
         if not isinstance(entries, list) or len(entries) > 100:
@@ -169,6 +193,9 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
 
     config = {"schema_version": 1, "project_id": replacements["ID"],
               "project_type": selection["project_type"], "technology_stack": selection["technology_stack"],
+              "project_profile": selection["project_profile"],
+              "project_directories": selection["project_directories"],
+              "vault_subdirs": selection["vault_subdirs"],
               "template": {"id": selection["template"]["id"], "name": selection["template"]["name"],
                            "files": list(selection["template"]["files"])},
               "rules": {"path": "AGENTS.md"}, "skills": []}
@@ -193,6 +220,8 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
     files = {path: render(text) for path, text in selection["template"]["files"].items()}
     files[".selfManger/config.json"] = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
     files[".selfManger/RESOURCES.md"] = "\n".join(lines) + "\n"
+    from .project_task_backup import render_project_task_backup
+    files["任务/项目任务.md"] = render_project_task_backup(replacements["ID"], replacements["NAME"], [])
     rules = "\n\n" + render(selection["rules"]).strip() + "\n\n## selfManger项目配置\n\n"
     rules += "- 初始化选择见 [.selfManger/config.json](.selfManger/config.json)。\n"
     rules += "- 已选 Skills 见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取；目标 Agent 的实际发现/加载行为需按支持范围验证。\n"

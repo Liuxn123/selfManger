@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 
 from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDateEdit, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
-from ..domain import UserError
 from .components import button
 from .markdown_editor import MarkdownSourceEditor
 from .repeat_options import RepeatOptions
@@ -172,7 +170,7 @@ class MarkdownQuickCreate(QWidget):
         self.delete_button = button("删除计划", self.delete_document)
         self.delete_button.hide()
         footer.addWidget(self.delete_button)
-        self.save_button = button("保存并打开", self.page.save_quick_document, True)
+        self.save_button = button("保存到 SQLite", self.page.save_quick_document, True)
         self.save_button.setMinimumWidth(120)
         footer.addWidget(self.save_button)
         editor_layout.addLayout(footer)
@@ -539,17 +537,11 @@ class MarkdownQuickCreate(QWidget):
             documents.append(("review", review, "周月复盘"))
         documents.sort(key=lambda row: row[1].get("updated_at", row[1].get("created_at", "")), reverse=True)
         for kind, record, label_text in documents[:5]:
-            entity_type = "review" if kind == "review" else "plan" if kind in {"longterm", "project"} else "action"
-            try:
-                path = self.page.service.documents.path(entity_type, record["id"])
-            except (UserError, OSError):
-                path = None
-            has_legacy_file = bool(path and Path(path).is_file())
-            name = Path(path).name if has_legacy_file else record["title"]
+            name = record["title"]
             edited = record.get("updated_at", record.get("created_at", ""))[:10]
             edited_label = "今天" if edited == date.today().isoformat() else edited
             entry = QListWidgetItem("•  " + name + "\n    " + label_text + " · " + edited_label)
-            entry.setToolTip(name + "\n" + ("双击打开保留的旧 Markdown 原件" if has_legacy_file else label_text))
+            entry.setToolTip(name + "\n双击在应用中打开 SQLite 记录")
             entry.setData(Qt.ItemDataRole.UserRole, (kind, record))
             self.recent.addItem(entry)
         if not documents:

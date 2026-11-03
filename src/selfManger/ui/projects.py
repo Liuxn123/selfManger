@@ -5,6 +5,7 @@ import copy
 import os
 import re
 import json
+import sqlite3
 import urllib.parse
 import urllib.request
 from datetime import date
@@ -763,11 +764,16 @@ class ProjectPage(QWidget):
         task_layout = QVBoxLayout(self.task_page)
         task_layout.setContentsMargins(16, 14, 16, 14)
         task_layout.setSpacing(12)
-        task_hint = QLabel("项目任务保存在 SQLite；关联行动与计划、工作台共用同一记录。旧任务文档可迁入一次，原文保留为历史资料。")
+        task_hint = QLabel("项目任务以主 SQLite 为准；项目内“任务/项目任务.md”是自动生成的查看备份，不回写数据库。Agent 协作事项单独记录在 agent/TASKS.md；关联个人行动仍只保存在 SQLite。")
         task_hint.setWordWrap(True)
         task_layout.addWidget(task_hint)
         task_toolbar = QHBoxLayout()
-        task_toolbar.addWidget(QLabel("任务创建、编辑和删除只修改 SQLite；迁入旧文档后，原文不会再同步更新。"), 1)
+        self.project_task_backup_label = QLabel("Markdown 任务备份状态将在项目读取后显示。")
+        self.project_task_backup_label.setObjectName("Subtitle")
+        task_toolbar.addWidget(self.project_task_backup_label, 1)
+        self.refresh_project_task_backup_button = QPushButton("生成/更新 Markdown 备份")
+        self.refresh_project_task_backup_button.clicked.connect(self.refresh_project_task_backup)
+        task_toolbar.addWidget(self.refresh_project_task_backup_button)
         self.import_legacy_project_tasks_button = QPushButton("迁入旧任务（一次）")
         self.import_legacy_project_tasks_button.clicked.connect(self.import_legacy_project_tasks)
         task_toolbar.addWidget(self.import_legacy_project_tasks_button)
@@ -1190,9 +1196,46 @@ class ProjectPage(QWidget):
         self.documents.setCurrentWidget(self.project_docs)
         self.project_docs.setCurrentWidget(self.log_view)
 
-    def populate_shared_project_task_lists(self, project, *, tasks=None):
+    def update_project_task_backup_status(self, status):
+        if not hasattr(self, "project_task_backup_label"):
+            return
+        state = (status or {}).get("state", "missing")
+        descriptions = {"current": "项目任务 Markdown 备份与 SQLite 一致。",
+                        "stale": "项目任务 Markdown 备份落后于 SQLite。",
+                        "missing": "项目任务 Markdown 备份尚未生成。",
+                        "unavailable": "暂时无法读取 SQLite 项目任务备份状态。",
+                        "conflict": "Markdown 备份文件有手工修改或格式冲突，未覆盖。"}
+        self.project_task_backup_label.setText(descriptions.get(state, "项目任务 Markdown 备份状态待检查。"))
+
+    def _write_project_task_backup(self, identity, context):
+        from ..project_task_backup import write_project_task_backup
+        try:
+            return {"state": "current", **write_project_task_backup(self.window.store, self.workspace(), identity, context)}
+        except (OSError, sqlite3.Error, UserError, RuntimeError) as exc:
+            return {"state": "conflict", "error": str(exc)}
+
+    def _sync_project_task_backup(self, identity):
+        """Regenerate the SQLite snapshot after a successful project-owned task write."""
+        report = self._write_project_task_backup(identity, None)
+        selected = self.selected()
+        if selected and selected.get("id") == identity:
+            self.update_project_task_backup_status(report)
+        return report
+
+    def refresh_project_task_backup(self):
+        project = self.selected()
+        if not project or project.get("state") != "active":
+            return
+        identity = project["id"]
+        self.window.submit("生成项目任务 Markdown 备份",
+                           lambda context: self._write_project_task_backup(identity, context),
+                           lambda report: self.update_project_task_backup_status(report),
+                           persist_result=False)
+
+    def populate_shared_project_task_lists(self, project, *, tasks=None, backup_status=None):
         if tasks is None:
             tasks = self.linked_project_tasks(project)
+        self.update_project_task_backup_status(backup_status)
         for source, task_list in self.task_lists.items():
             task_list.blockSignals(True)
             task_list.clear()
@@ -1244,6 +1287,7 @@ class ProjectPage(QWidget):
                     row["id"], status, expected=row)
             return ActionCenter(self.window.store).set_project_task_status(row["id"], status, expected=row, day=row.get("occurrence_day"))
         def saved(_result):
+            self._sync_project_task_backup(row["project_id"])
             if on_saved:
                 on_saved()
             self.refresh_project_task_views()
@@ -1268,6 +1312,7 @@ class ProjectPage(QWidget):
             context.checkpoint()
             return ActionCenter(self.window.store).delete_project_task(task["id"], expected=task)
         def saved(report):
+            self._sync_project_task_backup(project["id"])
             self.refresh_project_task_views()
             if report.get("warning"):
                 QMessageBox.warning(self, "任务已删除", report["warning"])
@@ -1295,6 +1340,12 @@ class ProjectPage(QWidget):
         if dialog.saving:
             return
         values = dialog.values()
+        project = self.selected()
+        if not project:
+            dialog.saving = False
+            dialog.setEnabled(True)
+            return
+        project_identity = task["project_id"] if task else project["id"]
         dialog.saving = True
         dialog.setEnabled(False)
         dialog.save_error.hide()
@@ -1303,6 +1354,7 @@ class ProjectPage(QWidget):
             return ActionCenter(self.window.store).save_project_task(
                 values, task["id"] if task else None, expected=task)
         def saved(_result):
+            self._sync_project_task_backup(project_identity)
             dialog.accept()
             self.refresh_project_task_views()
         identity = self.window.submit(None, "编辑项目任务" if task else "新建项目任务", operation, saved, persist_result=False)
@@ -1332,6 +1384,7 @@ class ProjectPage(QWidget):
         workspace = self.workspace()
         from ..project_task_documents import preview_legacy_project_task_import, import_legacy_project_task_documents
         def synced(_report):
+            self._sync_project_task_backup(identity)
             if self.selected() and self.selected()["id"] == identity:
                 self.refresh_project_task_views()
         def previewed(report):
@@ -1404,6 +1457,8 @@ class ProjectPage(QWidget):
     def toggle_shared_task(self, identity, done):
         status = "done" if done else "planned"
         def saved(_):
+            if task and not is_personal_action(task):
+                self._sync_project_task_backup(project["id"])
             self.refresh()
             self.window.today_page.refresh()
             self.window.planning_page.refresh()
@@ -1658,6 +1713,8 @@ class ProjectPage(QWidget):
         has_obsidian_document = any(
             current_tab is page for page in (self.overview, self.task_page, self.milestones_page, self.project_docs)
         ) and not (current_tab is self.project_docs and self.project_docs.currentIndex() == 3)
+        if item and current_tab is self.task_page and item.get("vault_scope") == "documents":
+            has_obsidian_document = has_obsidian_document and "任务" in item.get("vault_subdirs", [])
         self.obsidian_button.setEnabled(enabled and has_obsidian_document)
         self.obsidian_button.setText("在 Obsidian 中编辑")
         self.obsidian_button.setToolTip("打开当前标签对应的项目原文；任务标签打开任务索引")
@@ -1687,6 +1744,7 @@ class ProjectPage(QWidget):
             self.task_document_buttons[source].setVisible(source in legacy_documents)
             self.task_document_buttons[source].setEnabled(enabled and source in legacy_documents)
         self.task_add_buttons["ai"].setEnabled(enabled and not archived)
+        self.refresh_project_task_backup_button.setEnabled(enabled and not archived)
         self.open_notes_directory_button.setEnabled(enabled)
         self.refresh_notes_button.setEnabled(enabled)
         self.new_note_button.setEnabled(enabled and not archived)
@@ -1836,7 +1894,8 @@ class ProjectPage(QWidget):
             blocks = report["summaries"]
             self.summary_view.setMarkdown("\n\n---\n\n".join(reversed(blocks)) if blocks else "还没有阶段总结。可在 Obsidian 中打开 HANDOFF.md 并自行补充。")
             snapshot = report["snapshot"]
-            self.populate_shared_project_task_lists(item, tasks=report["linked_tasks"])
+            self.populate_shared_project_task_lists(item, tasks=report["linked_tasks"],
+                                                    backup_status=report.get("project_task_backup"))
             phase = self.project_details["phase"]
             lifecycle = ("已归档" if item["state"] == "archived" else
                          "状态待检查" if item["state"] == "unknown" else "进行中")
@@ -2084,7 +2143,7 @@ class ProjectPage(QWidget):
         if current_tab is self.overview:
             relative = "agent/STATUS.md"
         elif current_tab is self.task_page:
-            relative = "agent/TASKS.md"
+            relative = "任务/项目任务.md"
         elif current_tab is self.project_docs:
             relative = "agent/STATUS.md" if self.project_docs.currentIndex() == 0 else "agent/HANDOFF.md"
         else:

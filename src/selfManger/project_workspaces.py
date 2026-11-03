@@ -20,15 +20,17 @@ from .domain import Cancelled, UserError
 from .naming import temporary_path
 from .runtime import TaskContext
 from .project_prompts import AGENT_WORKFLOW, prompt_document
-from .project_initialization import validate_selection, initialization_files
+from .project_initialization import (validate_selection, initialization_files,
+                                    MANAGEMENT_DIRECTORIES, VAULT_DIRECTORIES)
 from .project_skill_copies import prepare_skill_copies, copy_project_skills
 
 STATES = {"candidate": "待开展", "active": "进行中", "paused": "暂停", "completed": "已完成", "archived": "已归档"}
 MANAGEMENT_FILES = ("README.md", "AGENTS.md", "agent/README.md", "agent/STATUS.md", "agent/TASKS.md",
-                    "CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md", "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md",
-                    "agent/HANDOFF.md", "agent/MILESTONES.md", "agent/PROMPTS.md")
-OPTIONAL_MANAGEMENT_FILES = {"CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md", "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md", "agent/MILESTONES.md", "agent/PROMPTS.md"}
-DEFAULT_VAULT_SUBDIRS = ("agent", "笔记", "文档")
+                    "CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md",
+                    "agent/HANDOFF.md", "agent/MILESTONES.md", "agent/PROMPTS.md",
+                    "agent/TASKS-AI.md", "agent/TASKS-MANUAL.md")
+OPTIONAL_MANAGEMENT_FILES = {"CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md", "agent/MILESTONES.md", "agent/PROMPTS.md"}
+DEFAULT_VAULT_SUBDIRS = MANAGEMENT_DIRECTORIES
 
 
 def today() -> str:
@@ -909,10 +911,8 @@ class ProjectWorkspace:
     def _document_subdirs(item: dict) -> tuple[str, ...]:
         subdirs = item.get("vault_subdirs")
         if (not isinstance(subdirs, list) or not subdirs
-                or any(not isinstance(name, str) or not name or name.startswith(".")
-                       or name.endswith((".", " ")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
-                       for name in subdirs)
-                or len({name.casefold() for name in subdirs}) != len(subdirs)):
+                or any(not isinstance(name, str) or name not in VAULT_DIRECTORIES for name in subdirs)
+                or "agent" not in subdirs or len(set(subdirs)) != len(subdirs)):
             raise UserError("项目文档子目录登记无效。")
         return tuple(subdirs)
 
@@ -944,10 +944,13 @@ class ProjectWorkspace:
         lines = ["---", "title: " + json.dumps(name + " 项目入口", ensure_ascii=False),
                  "created: " + today(), "type: project-navigation", "project_id: " + item["id"],
                  "tags: [project, navigation]", "---", "", "# " + name, "",
-                 "- [当前状态](agent/STATUS.md)", "- [协作任务清单](agent/TASKS.md)",
-                 "- [里程碑](agent/MILESTONES.md)", "",
-                 "展开左侧的笔记、文档和 agent 目录即可编辑项目原文件，保存直接更新同一份资料。", "",
-                 "[打开完整项目文件夹](" + (self.root / item["path"]).as_uri() + "/)", ""]
+                 "- [当前状态](agent/STATUS.md)", "- [Agent 协作任务](agent/TASKS.md)",
+                 "- [里程碑](agent/MILESTONES.md)", ""]
+        if "任务" in self._document_subdirs(item):
+            lines.extend(["- [项目任务清单 SQLite 备份](任务/项目任务.md)", "",
+                          "计划和待办以主 SQLite 为准；项目任务 Markdown 是应用生成的备份，不要手工编辑。", ""])
+        lines.extend(["展开已接入的笔记、任务、文档和 agent 目录即可查看同一份项目文件。", "",
+                      "[打开完整项目文件夹](" + (self.root / item["path"]).as_uri() + "/)", ""])
         return "\n".join(lines)
 
     def _create_document_entry(self, item: dict, project_directory: Path) -> None:
@@ -1086,6 +1089,8 @@ class ProjectWorkspace:
             observed = self.read(self.registry_path)
             target = self.path(relative)
             target.mkdir()
+            for directory in (*MANAGEMENT_DIRECTORIES, *selection["project_directories"]):
+                self.path(relative + "/" + directory).mkdir(parents=True, exist_ok=True)
             for filename in ("README.md", "STATUS.md", "TASKS.md", "HANDOFF.md", "MILESTONES.md", "PROJECT.md", "MEMORY.md", "AGENTS.md", "CLAUDE.md", "PROMPTS.md"):
                 existing = self.path("agent/templates/" + filename)
                 text = self.read(existing) if existing.is_file() else default_template(filename)
@@ -1120,7 +1125,7 @@ class ProjectWorkspace:
             self.write(target / "README.md", f"# {name}\n\n编号：{identity}\n\n[Agent 接续入口](agent/README.md) · [项目上下文](agent/PROJECT.md) · [长期记忆](agent/MEMORY.md) · [状态](agent/STATUS.md) · [任务](agent/TASKS.md) · [交接](agent/HANDOFF.md)\n")
             item = {"id": identity, "name": name, "path": relative, "vault_entry": entry, "legacy": False, "link_policy": ("junction" if os.name == "nt" else "symlink") if entry else "plain-text"}
             if entry:
-                item.update(vault_scope="documents", vault_subdirs=list(DEFAULT_VAULT_SUBDIRS))
+                item.update(vault_scope="documents", vault_subdirs=list(selection["vault_subdirs"]))
                 self._create_document_entry(item, target)
             if standardized_folder_name:
                 item["folder_name"] = folder_name
@@ -1384,9 +1389,9 @@ def default_template(filename: str) -> str:
     kinds = {"README.md": "project-agent-index", "STATUS.md": "project-status", "TASKS.md": "project-tasks", "HANDOFF.md": "project-handoff", "MILESTONES.md": "project-milestones"}
     front = "---\ntitle: \"{{NAME}} " + filename + "\"\ncreated: {{DATE}}\nupdated: {{DATE}}\nstatus: " + ("{{STATE}}" if filename == "STATUS.md" else "active") + "\ntype: " + kinds[filename] + "\nproject_id: {{ID}}\ntags: [project, agent]\n---\n\n"
     contents = {
-        "README.md": "# {{NAME}} 接续入口\n\n先读 [项目规则](../AGENTS.md) → [当前状态](STATUS.md) → [协作任务](TASKS.md) → [日志与交接](HANDOFF.md)。\n只维护一份状态和协作任务真源；业务目录按需建立。应用内项目任务由 selfManger 的 SQLite 管理，旧 TASKS-AI/TASKS-MANUAL 仅作历史资料，不再同步。\n\n阶段成果与验收写入 [MILESTONES.md](MILESTONES.md)；用户要求初始化或规划时，AI 应编写里程碑草案，保留用户已有内容和完成状态。\n",
+        "README.md": "# {{NAME}} 接续入口\n\n先读 [项目规则](../AGENTS.md) → [当前状态](STATUS.md) → [Agent 协作任务](TASKS.md) → [日志与交接](HANDOFF.md)。\n项目业务任务以主 SQLite 为准，Markdown 备份位于 `任务/项目任务.md`；本文件只记录 Agent 协作任务。\n\n阶段成果与验收写入 [MILESTONES.md](MILESTONES.md)；用户要求初始化或规划时，AI 应编写里程碑草案，保留用户已有内容和完成状态。\n",
         "STATUS.md": "# {{NAME}} 当前状态\n\n## 目标与验收\n- 目标：{{GOAL}}\n- 验收条件：待补。\n\n## 当前进度\n- 生命周期：{{STATE}}\n- 当前阶段：待明确。\n- 下一步：明确验收条件并选择第一项任务。\n- 阻塞：待补。\n- 任务入口：[TASKS.md](TASKS.md)。\n\n## 备份与恢复\n- 备份与恢复验证：未验证。\n",
-        "TASKS.md": "# {{NAME}} 协作任务清单\n\n记录 Agent 的开发任务、检查结论和交接事项，按状态维护并保留历史。它不再作为 selfManger 应用的项目任务数据来源。\n\n应用内项目任务保存在 SQLite，由 selfManger 的项目“任务”页创建、编辑、关联和删除；修改本文件不会改变应用任务，应用也不会反向写入本文件。历史 TASKS-AI.md/TASKS-MANUAL.md 保留为原始资料，可在应用中执行一次性迁入。\n\n阶段成果与可验证验收条件写入 [项目里程碑](MILESTONES.md)。\n",
+        "TASKS.md": "# {{NAME}} Agent 协作任务清单\n\n记录 Agent 的开发任务、检查结论和交接事项，按状态维护并保留历史。\n\n项目业务任务由主 SQLite 管理，项目目录中的 `任务/项目任务.md` 是自动生成的查看/备份快照；它不会回写数据库。个人计划与待办只保存在 SQLite，不复制到该项目文件。历史 TASKS-AI.md/TASKS-MANUAL.md 仅作原始资料，可显式迁入一次。\n\n阶段成果与可验证验收条件写入 [项目里程碑](MILESTONES.md)。\n",
         "HANDOFF.md": "# {{NAME}} 日志与交接\n\n按时间追加，保留历史。记录实际改动、验证、未完成和下一步。\n\n## {{DATE}} — 初始化\n- 目标：{{GOAL}}\n- 已做：建立管理结构。业务、备份与运行环境未验证。\n- 下一步：明确验收条件。\n",
         "MILESTONES.md": "# {{NAME}} 项目里程碑\n\n记录阶段成果与可验证的验收条件。应用任务在 selfManger 项目页管理；Agent 协作事项记录在 TASKS.md。用户要求初始化或制定计划时，AI 应在此编写草案；已有内容和用户完成状态须保留，不擅自标记完成。新规划状态填待开始，未知日期填待定，待确认说明写在表外。应用从此文档读取里程碑。\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n",
     }

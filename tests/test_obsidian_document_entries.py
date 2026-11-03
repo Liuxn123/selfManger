@@ -21,16 +21,18 @@ from selfManger.ui.theme import setup_theme
 
 
 def document_project(workspace):
-    project = workspace.create("文档入口", "只接文档和任务", False, TaskContext())
+    project = workspace.create("文档入口", "只接文档和任务", False, TaskContext(),
+                               initialization={"vault_subdirs": ["agent", "任务"]})
     registry = workspace.registry()
     item = next(row for row in registry["projects"] if row["id"] == project["project_id"])
     item.update(vault_entry="myself/03-项目/" + Path(item["path"]).name,
-                link_policy="junction", vault_scope="documents", vault_subdirs=["agent"])
+                link_policy="junction", vault_scope="documents", vault_subdirs=["agent", "任务"])
     workspace.registry_path.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
     entry = workspace.root / item["vault_entry"]
     entry.mkdir()
     (entry / "README.md").write_text("# 文档入口\n导航说明", encoding="utf-8")
     workspace._link(item["vault_entry"] + "/agent", Path(project["directory"]) / "agent")
+    workspace._link(item["vault_entry"] + "/任务", Path(project["directory"]) / "任务")
     return project, item, entry
 
 
@@ -108,7 +110,7 @@ class DocumentEntryUITests(unittest.TestCase):
             Path(output).mkdir(parents=True, exist_ok=True)
             self.assertTrue(dialog.grab().save(str(Path(output) / "new-project-document-entry.png")))
 
-    def test_task_tab_top_button_opens_index_through_document_entry(self):
+    def test_task_tab_top_button_opens_sqlite_backup_through_document_entry(self):
         workspace = ProjectWorkspace(self.root / "workspace")
         workspace.initialize(TaskContext())
         (workspace.root / "myself/.obsidian").mkdir()
@@ -126,7 +128,7 @@ class DocumentEntryUITests(unittest.TestCase):
         page.documents.setCurrentWidget(page.task_page)
         self.app.processEvents()
         self.assertTrue(page.obsidian_button.isEnabled())
-        original = (Path(project["directory"]) / "agent/TASKS.md").read_bytes()
+        original = (Path(project["directory"]) / "任务/项目任务.md").read_bytes()
         with patch("selfManger.ui.projects.QDesktopServices.openUrl", return_value=True) as opened:
             page.obsidian_button.click()
             deadline = time.monotonic() + 15
@@ -135,8 +137,8 @@ class DocumentEntryUITests(unittest.TestCase):
                 time.sleep(0.005)
             self.assertEqual(opened.call_count, 1)
             params = parse_qs(urlparse(opened.call_args[0][0].toString()).query)
-            self.assertEqual(params["path"], [str(entry / "agent/TASKS.md")])
-        self.assertEqual(original, (Path(project["directory"]) / "agent/TASKS.md").read_bytes())
+            self.assertEqual(params["path"], [str(entry / "任务/项目任务.md")])
+        self.assertEqual(original, (Path(project["directory"]) / "任务/项目任务.md").read_bytes())
 
 
 if __name__ == "__main__":

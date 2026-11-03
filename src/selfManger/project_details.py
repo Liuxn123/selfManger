@@ -7,6 +7,7 @@ from .action_center import ActionCenter
 from .domain import UserError
 from .project_read_models import milestone_rows, overview_snapshot
 from .project_workspaces import ProjectWorkspace
+from .project_task_backup import project_task_backup_status
 from .runtime import TaskContext
 from .storage import Store
 from .task_ordering import project_checklist_snapshot
@@ -40,6 +41,7 @@ class ProjectDetailReader:
         except Exception as exc:
             linked_tasks = []
             errors.append(f"关联行动读取失败（{type(exc).__name__}）")
+        task_backup = project_task_backup_status(self.store, workspace, identity)
         snapshot = overview_snapshot(status_text, documents[2]["text"], blocks)
         snapshot = project_checklist_snapshot(snapshot, linked_tasks)
         context.checkpoint()
@@ -57,4 +59,5 @@ class ProjectDetailReader:
                 "notes": management["notes"], "notes_error": management["notes_error"], "errors": errors,
                 "details": details, "snapshot": snapshot, "summaries": blocks,
                 "milestone_rows": milestone_rows(milestones.get("text", "")),
-                "used_at": used_at, "linked_tasks": linked_tasks}
+                "used_at": used_at, "linked_tasks": linked_tasks,
+                "project_task_backup": task_backup}

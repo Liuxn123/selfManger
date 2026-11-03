@@ -95,6 +95,29 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual(config["project_type"], "Python")
         self.assertEqual(config["technology_stack"], "Python 3.12, PySide6")
         self.assertIn("Python 3.12, PySide6", context)
+        self.assertTrue((project / "src").is_dir())
+        self.assertTrue((project / "tests").is_dir())
+        self.assertTrue((project / "scripts").is_dir())
+        self.assertTrue((project / "笔记").is_dir())
+        self.assertTrue((project / "任务/项目任务.md").is_file())
+        self.assertFalse((project / "数据").exists())
+        self.assertFalse((project / "agent/TASKS-AI.md").exists())
+
+    def test_project_type_profiles_and_vault_scope_are_explicit(self):
+        cases = {
+            "数据分析": ["数据/原始", "数据/处理", "notebooks", "src", "报告"],
+            "研究/报告": ["研究", "报告", "参考资料"],
+            "内容/设计": ["素材", "输出"],
+            "通用项目": [],
+        }
+        for project_type, expected in cases.items():
+            with self.subTest(project_type=project_type):
+                selection = validate_selection({"project_type": project_type,
+                                                "vault_subdirs": ["agent", "笔记"]})
+                self.assertEqual(selection["project_directories"], expected)
+                self.assertEqual(selection["vault_subdirs"], ["agent", "笔记"])
+        with self.assertRaises(UserError):
+            validate_selection({"vault_subdirs": ["agent", "src"]})
 
     def test_invalid_template_paths_are_rejected_before_number_reservation(self):
         bad_paths = ["../outside.md", "/absolute.md", "C:/outside.md", "agent/STATUS.md",

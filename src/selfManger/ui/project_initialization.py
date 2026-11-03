@@ -8,13 +8,15 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QTabWidget, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QComboBox, QPushButton, QTextEdit, QListWidget, QListWidgetItem, QFileDialog,
+    QComboBox, QPushButton, QTextEdit, QListWidget, QListWidgetItem, QFileDialog, QCheckBox,
     QMessageBox, QTextBrowser, QLineEdit)
 
 from ..agent_skills import discover_skills
 from ..domain import UserError
 from ..project_initialization import (BUILTIN_TEMPLATES, validate_selection, validate_template,
-                                      load_template, load_rules, save_template)
+                                      load_template, load_rules, save_template,
+                                      MANAGEMENT_DIRECTORIES, PROJECT_DIRECTORY_PROFILES,
+                                      PROJECT_TYPE_PROFILES)
 from .tasks import ReadWorker
 
 
@@ -43,7 +45,7 @@ class ProjectInitializationPanel(QTabWidget):
         profile = QHBoxLayout()
         profile.addWidget(QLabel("项目类型"))
         self.project_type = QComboBox()
-        self.project_type.addItems(["通用项目", "Python", "Web", "桌面应用", "数据分析", "其他"])
+        self.project_type.addItems(["通用项目", "Python", "Web", "桌面应用", "数据分析", "研究/报告", "内容/设计", "其他"])
         profile.addWidget(self.project_type)
         profile.addWidget(QLabel("技术栈"))
         self.technology_stack = QLineEdit()
@@ -51,6 +53,22 @@ class ProjectInitializationPanel(QTabWidget):
         self.technology_stack.setText("待补充")
         profile.addWidget(self.technology_stack, 1)
         layout.addLayout(profile)
+        self.structure_hint = QLabel()
+        self.structure_hint.setWordWrap(True)
+        layout.addWidget(self.structure_hint)
+        layout.addWidget(QLabel("接入 Obsidian 项目入口的管理目录（快捷联接，不复制内容）"))
+        self.vault_directory_checks = {}
+        check_row = QHBoxLayout()
+        for name, label_text in (("agent", "Agent 文档"), ("笔记", "笔记"), ("任务", "任务备份"), ("文档", "项目文档")):
+            checkbox = QCheckBox(label_text)
+            checkbox.setChecked(True)
+            checkbox.setEnabled(name != "agent")
+            checkbox.setToolTip("agent 是项目入口必需目录。" if name == "agent" else
+                                "仅创建目录联接，不复制文件；源码、数据、依赖和构建产物不接入 Obsidian。")
+            self.vault_directory_checks[name] = checkbox
+            check_row.addWidget(checkbox)
+        check_row.addStretch(1)
+        layout.addLayout(check_row)
         hint = QLabel("按需补充项目约定，创建后写入 AGENTS.md。默认规范可直接使用。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -99,7 +117,9 @@ class ProjectInitializationPanel(QTabWidget):
         self.confirmation_page = confirmation
         self.currentChanged.connect(self.refresh_confirmation)
         self.template_choice.currentIndexChanged.connect(self.select_template)
+        self.project_type.currentIndexChanged.connect(self.refresh_structure_hint)
         self.select_template(0)
+        self.refresh_structure_hint()
 
     def _resource_column(self, columns, title, refresh, choose):
         column = QVBoxLayout()
@@ -127,10 +147,21 @@ class ProjectInitializationPanel(QTabWidget):
         def checked(listing):
             return [listing.item(i).data(Qt.ItemDataRole.UserRole) for i in range(listing.count())
                     if listing.item(i).checkState() == Qt.CheckState.Checked]
+        vault_subdirs = [name for name, checkbox in self.vault_directory_checks.items() if checkbox.isChecked()]
         return validate_selection({"template": self.templates[self.template_choice.currentIndex()],
                                    "rules": self.rules.toPlainText(), "skills": checked(self.skill_list),
                                    "project_type": self.project_type.currentText(),
-                                   "technology_stack": self.technology_stack.text()})
+                                   "technology_stack": self.technology_stack.text(),
+                                   "vault_subdirs": vault_subdirs})
+
+    def refresh_structure_hint(self, *_):
+        project_type = self.project_type.currentText()
+        profile = PROJECT_TYPE_PROFILES.get(project_type, "general")
+        directories = [*MANAGEMENT_DIRECTORIES, *PROJECT_DIRECTORY_PROFILES[profile]]
+        self.structure_hint.setText(
+            f"{project_type}：创建目录 {', '.join(directories)}。"
+            "代码、数据、素材和输出目录留在项目自身，不接入 Obsidian；可取消不需要的笔记、任务或文档入口。"
+        )
 
     def _add_resource(self, listing, entry, checked=False):
         location = entry.get("path", "")
@@ -252,6 +283,12 @@ class ProjectInitializationPanel(QTabWidget):
                 + "<h3>开发规范</h3><p>" + escape(template["name"]) + " · 写入 AGENTS.md</p>"
                 + f"<h3>复制到项目的 Skills（{len(selection['skills'])} 项）</h3>"
                 + items(selection["skills"], "未选择。以后可按需补充。")
+                + "<h3>按类型创建的目录</h3>"
+                + items([{"name": name} for name in [*MANAGEMENT_DIRECTORIES, *selection["project_directories"]]], "无。")
+                + "<h3>接入 Obsidian 的快捷入口</h3>"
+                + items([{"name": name} for name in selection["vault_subdirs"]], "仅项目入口说明。")
+                + "<p>项目任务 Markdown 是 SQLite 生成的备份；个人计划/待办只保存在主 SQLite。"
+                "源码、数据集、依赖、构建结果和输出目录不创建 Obsidian 联接。</p>"
                 + "<h3>创建内容</h3><p>项目说明、状态、任务、里程碑、交接及 AI 提示词；所选技能副本。</p>")
         if template["files"]:
             text += "<h3>自定义模板附加文件</h3><ul>" + "".join("<li>" + escape(path) + "</li>" for path in template["files"]) + "</ul>"

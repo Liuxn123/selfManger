@@ -31,7 +31,8 @@ def require_document_subdir(item: dict, name: str) -> None:
 
 def project_uri(workspace: ProjectWorkspace, identity: str, relative: str) -> dict:
     item = workspace.project(identity)
-    if relative not in MANAGEMENT_FILES and not (relative.startswith("笔记/") and len(Path(relative).parts) == 2 and relative.lower().endswith(".md")):
+    if relative not in MANAGEMENT_FILES and relative != "任务/项目任务.md" and not (
+            relative.startswith("笔记/") and len(Path(relative).parts) == 2 and relative.lower().endswith(".md")):
         raise UserError("请选择项目管理文档或项目笔记。")
     source = workspace.path(item["path"] + "/" + relative)
     if not source.is_file():

@@ -20,6 +20,7 @@ from selfManger.ui.theme import setup_theme
 from selfManger.ui.task_dialog import UnifiedTaskDialog
 from selfManger.project_task_documents import _render
 from selfManger.project_details import ProjectDetailReader
+from selfManger.project_task_backup import project_task_backup_status, write_project_task_backup
 
 
 class ProjectTaskInteractionTests(unittest.TestCase):
@@ -145,6 +146,9 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             page.edit_shared_task_status("ai")
         self.assertEqual(window.store.planned_task(task["id"])["status"], "done")
         self.assertEqual(path.read_bytes(), original)
+        backup_path = workspace.path(workspace.project(project)["path"] + "/任务/项目任务.md")
+        self.assertIn("原AI任务", backup_path.read_text(encoding="utf-8"))
+        self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
         self.select_task(page, task["id"], "ai")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             page.delete_shared_task("ai")
@@ -153,6 +157,45 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         self.settle(window)
         self.assertIsNone(window.store.planned_task(task["id"]))
         self.assertEqual(path.read_bytes(), original)
+        self.assertNotIn("原AI任务", backup_path.read_text(encoding="utf-8"))
+        self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
+
+    def test_sqlite_project_task_backup_is_generated_and_personal_actions_are_excluded(self):
+        window, page, workspace, project = self.seed()
+        project_root = str(workspace.root)
+        project_task = window.store.add_planned_task({
+            "title": "SQLite 项目任务", "source": "ai", "project_id": project,
+            "project_root": project_root, "status": "planned",
+        })
+        personal_action = window.store.add_planned_task({
+            "title": "个人每日行动", "source": "manual", "project_id": project,
+            "project_root": project_root, "status": "planned",
+        })
+        before = project_task_backup_status(window.store, workspace, project)
+        self.assertEqual(before["state"], "stale")  # SQLite changed after the empty initialization snapshot
+        self.assertEqual(before["task_count"], 1)
+        report = write_project_task_backup(window.store, workspace, project)
+        self.assertEqual(report["task_count"], 1)
+        path = Path(report["path"])
+        content = path.read_text(encoding="utf-8")
+        self.assertIn("SQLite 项目任务", content)
+        self.assertNotIn("个人每日行动", content)
+        self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
+
+        page._sync_project_task_backup(project)
+        self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
+        self.assertIsNotNone(window.store.planned_task(project_task["id"]))
+        self.assertIsNotNone(window.store.planned_task(personal_action["id"]))
+        content = path.read_text(encoding="utf-8")
+        self.assertIn("SQLite 项目任务", content)
+        self.assertNotIn("个人每日行动", content)
+
+        path.write_text(content.replace("SQLite 项目任务", "手工改动"), encoding="utf-8")
+        with self.assertRaises(UserError):
+            write_project_task_backup(window.store, workspace, project)
+        conflict = page._sync_project_task_backup(project)
+        self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "conflict")
+        self.assertEqual(conflict["state"], "conflict")
 
     def test_import_button_previews_and_requires_confirmation(self):
         window, page, workspace, project = self.seed()
@@ -295,6 +338,9 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             page.edit_shared_task("ai")
         self.assertEqual(window.store.planned_task(task["id"])["title"], "保留草稿")
         self.assertEqual(len(window.store.planned_tasks()), 1)
+        backup = workspace.path(workspace.project(project)["path"] + "/任务/项目任务.md")
+        self.assertIn("保留草稿", backup.read_text(encoding="utf-8"))
+        self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
 
     def test_stale_task_rows_cannot_mutate_previous_project_after_switch(self):
         window, page, workspace, project = self.seed()
