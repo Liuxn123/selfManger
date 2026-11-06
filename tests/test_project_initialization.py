@@ -44,7 +44,7 @@ class InitializationTests(unittest.TestCase):
         (skill / "assets/data.bin").write_bytes(bytes(range(256)))
         (skill / "empty").mkdir()
         templates = self.workspace.root / "agent/templates"
-        templates.mkdir()
+        templates.mkdir(exist_ok=True)
         original_rules = "# 自定义基础规则\n不得执行部署。\n"
         (templates / "AGENTS.md").write_text(original_rules, encoding="utf-8")
         template = copy.deepcopy(BUILTIN_TEMPLATES[0])
@@ -266,6 +266,45 @@ class InitializationTests(unittest.TestCase):
         with self.assertRaisesRegex(UserError, "未登记项目"):
             self.workspace.create("retry", "goal", False, self.context, "retry")
         self.assertEqual(len(self.workspace.registry()["issued_ids"]), 1)
+
+
+
+
+class WorkspaceDefaultsTests(unittest.TestCase):
+    setUp = InitializationTests.setUp
+    tearDown = InitializationTests.tearDown
+
+    def test_workspace_defaults_control_future_creation_without_rewriting_existing_projects(self):
+        existing = self.workspace.create("已有项目", "保持旧接入范围", True, self.context)
+        original_item = dict(self.workspace.project(existing["project_id"]))
+        config = self.workspace.root / "agent/templates/project-defaults.json"
+        value = json.loads(config.read_text(encoding="utf-8"))
+        value.update(initial_state="paused",
+                     management_directories=["agent", "任务", "资料"],
+                     vault_subdirs=["agent", "资料"])
+        config.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        created = self.workspace.create("新配置项目", "使用共享配置", True, self.context)
+        self.assertEqual(created["state"], "paused")
+        item = self.workspace.project(created["project_id"])
+        self.assertEqual(item["vault_subdirs"], ["agent", "资料"])
+        self.assertTrue((Path(created["directory"]) / "资料").is_dir())
+        self.assertFalse((Path(created["directory"]) / "笔记").exists())
+        self.assertEqual(self.workspace.project(existing["project_id"]), original_item)
+
+    def test_invalid_defaults_do_not_reserve_numbers_or_create_directories(self):
+        config = self.workspace.root / "agent/templates/project-defaults.json"
+        original = json.loads(config.read_text(encoding="utf-8"))
+        registry_before = self.workspace.registry_path.read_bytes()
+        for values in ({"management_directories": ["agent", "任务", "../outside"]},
+                       {"management_directories": ["agent", "任务", "NUL"]},
+                       {"vault_subdirs": ["agent", "not-declared"]},
+                       {"initial_state": []}):
+            with self.subTest(values=values):
+                config.write_text(json.dumps({**original, **values}), encoding="utf-8")
+                with self.assertRaises(UserError):
+                    self.workspace.create("拒绝无效配置", "不产生现场", True, self.context)
+                self.assertEqual(self.workspace.registry_path.read_bytes(), registry_before)
+                self.assertEqual(list((self.workspace.root / "projects").iterdir()), [])
 
 
 if __name__ == "__main__":

@@ -28,8 +28,50 @@ PROJECT_TYPE_PROFILES = {
     "Python": "code", "Web": "code", "桌面应用": "code",
     "数据分析": "data", "研究/报告": "research", "内容/设计": "content",
 }
-MANAGEMENT_DIRECTORIES = ("agent", "笔记", "任务", "文档")
-VAULT_DIRECTORIES = MANAGEMENT_DIRECTORIES
+DEFAULT_PROJECT_LAYOUT = {
+    "schema_version": 1, "initial_state": "active",
+    "management_directories": ["agent", "笔记", "任务", "文档"],
+    "vault_subdirs": ["agent", "笔记", "任务", "文档"],
+}
+# Compatibility exports for callers without a workspace (for example template tools).
+MANAGEMENT_DIRECTORIES = tuple(DEFAULT_PROJECT_LAYOUT["management_directories"])
+VAULT_DIRECTORIES = tuple(DEFAULT_PROJECT_LAYOUT["vault_subdirs"])
+
+
+def load_project_defaults(workspace=None) -> dict:
+    """Read new-project defaults; never apply these to existing registry entries."""
+    from .project_skill_copies import _linked
+    value = copy.deepcopy(DEFAULT_PROJECT_LAYOUT)
+    if workspace is not None:
+        path = Path(workspace) / "agent/templates/project-defaults.json"
+        for parent in (path.parent.parent, path.parent, path):
+            if (parent.exists() or parent.is_symlink()) and _linked(parent):
+                raise UserError("项目默认配置不能经过目录联接或符号链接。")
+        if path.exists():
+            try:
+                value = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as exc:
+                raise UserError("无法读取项目默认配置。") from exc
+    if (not isinstance(value, dict) or set(value) != set(DEFAULT_PROJECT_LAYOUT)
+            or value.get("schema_version") != 1
+            or not isinstance(value.get("initial_state"), str)
+            or value["initial_state"] not in {"candidate", "active", "paused"}):
+        raise UserError("项目默认配置格式或初始生命周期无效。")
+    for key in ("management_directories", "vault_subdirs"):
+        names = value[key]
+        if (not isinstance(names, list) or not names
+                or any(not isinstance(name, str) or not name or name.startswith(".")
+                       or name.endswith((".", " ")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+                       or name.casefold().split(".")[0] in DEVICE_NAMES for name in names)
+                or len({name.casefold() for name in names}) != len(names)):
+            raise UserError("项目默认目录必须是不重复的安全子目录名。")
+    if (not {"agent", "任务"}.issubset(value["management_directories"])
+            or "agent" not in value["vault_subdirs"]
+            or not set(value["vault_subdirs"]).issubset(value["management_directories"])):
+        raise UserError("管理目录必须包含 agent 和任务；Vault 默认范围必须包含 agent 且属于管理目录。")
+    return value
+
+
 BUILTIN_TEMPLATES = (
     {"schema_version": 1, "id": "general", "name": "通用项目", "rules": BASE_RULES, "files": {}},
 )
@@ -117,7 +159,7 @@ def save_template(path: Path, value: dict) -> Path:
     return target
 
 
-def validate_selection(value: dict | None, *, check_sources=False) -> dict:
+def validate_selection(value: dict | None, *, check_sources=False, layout=None) -> dict:
     if value is None:
         value = {"template": copy.deepcopy(BUILTIN_TEMPLATES[0])}
     if not isinstance(value, dict) or set(value) - {
@@ -131,9 +173,11 @@ def validate_selection(value: dict | None, *, check_sources=False) -> dict:
     project_type = _text(value.get("project_type", "通用项目"), "项目类型", 80).strip() or "通用项目"
     technology_stack = _text(value.get("technology_stack", "待补充"), "开发技术栈", 240).strip() or "待补充"
     profile = PROJECT_TYPE_PROFILES.get(project_type, "general")
-    vault_subdirs = value.get("vault_subdirs", list(VAULT_DIRECTORIES))
-    if (not isinstance(vault_subdirs, list) or len(vault_subdirs) > len(VAULT_DIRECTORIES)
-            or any(not isinstance(name, str) or name not in VAULT_DIRECTORIES for name in vault_subdirs)
+    layout = layout or load_project_defaults()
+    allowed = layout["management_directories"]
+    vault_subdirs = value.get("vault_subdirs", list(layout["vault_subdirs"]))
+    if (not isinstance(vault_subdirs, list) or len(vault_subdirs) > len(allowed)
+            or any(not isinstance(name, str) or name not in allowed for name in vault_subdirs)
             or len(set(vault_subdirs)) != len(vault_subdirs) or "agent" not in vault_subdirs):
         raise UserError("Obsidian 项目入口只能选择已批准的轻量管理目录，并且必须包含 agent。")
     result = {"template": template, "rules": rules, "skills": [],

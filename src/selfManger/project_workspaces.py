@@ -21,7 +21,7 @@ from .naming import temporary_path
 from .runtime import TaskContext
 from .project_prompts import AGENT_WORKFLOW, prompt_document
 from .project_initialization import (validate_selection, initialization_files,
-                                    MANAGEMENT_DIRECTORIES)
+                                    MANAGEMENT_DIRECTORIES, load_project_defaults)
 from .project_skill_copies import prepare_skill_copies, copy_project_skills
 
 STATES = {"candidate": "待开展", "active": "进行中", "paused": "暂停", "completed": "已完成", "archived": "已归档"}
@@ -243,6 +243,8 @@ class ProjectWorkspace:
                 self.path(area).mkdir(parents=True, exist_ok=True)
             self.write(self.registry_path, json.dumps({"schema_version": 2, "updated": today(), "projects": [], "issued_ids": []}, indent=2) + "\n")
             self.write(self.path("AGENTS.md"), "# 工作区规则\n\n编号不复用；身份与路径以 agent/projects.json 为准。\n进度以项目 STATUS 为准，任务只维护 TASKS 指定的真源，日志追加到 HANDOFF。\n项目之间默认隔离，不读凭据；创建与移动先检查冲突。\n同步副本不能同时分配编号；同一时刻由一台电脑管理本工作区。\n")
+            self.write(self.path("agent/templates/project-defaults.json"),
+                       json.dumps(load_project_defaults(), ensure_ascii=False, indent=2) + "\n")
             self.update_indexes(self.registry())
         context.log("已初始化工作区管理结构；未创建 Git 仓库或定时任务。")
         return {"workspace": str(self.root), "initialized": True}
@@ -1058,7 +1060,8 @@ class ProjectWorkspace:
                 raise UserError("请填写 1–60 个字符的英文目录名，只使用英文字母和数字。")
         if not goal.strip() or len(goal) > 2000:
             raise UserError("请填写项目目标（不超过 2000 个字符）。")
-        selection = validate_selection(initialization, check_sources=True)
+        layout = load_project_defaults(self.root)
+        selection = validate_selection(initialization, check_sources=True, layout=layout)
         skill_plans = prepare_skill_copies(selection["skills"], context)
         with self.lock("New"):
             observed = self.read(self.registry_path)
@@ -1093,7 +1096,7 @@ class ProjectWorkspace:
             observed = self.read(self.registry_path)
             target = self.path(relative)
             target.mkdir()
-            for directory in (*MANAGEMENT_DIRECTORIES, *selection["project_directories"]):
+            for directory in (*layout["management_directories"], *selection["project_directories"]):
                 self.path(relative + "/" + directory).mkdir(parents=True, exist_ok=True)
             for filename in ("README.md", "STATUS.md", "TASKS.md", "HANDOFF.md", "MILESTONES.md", "PROJECT.md", "MEMORY.md", "AGENTS.md", "CLAUDE.md", "PROMPTS.md"):
                 existing = self.path("agent/templates/" + filename)
@@ -1105,7 +1108,7 @@ class ProjectWorkspace:
                     text = text.rstrip() + "\n\nAI 首次初始化或接手时使用 [AI 提示词](PROMPTS.md)；每次实质任务按项目规则汇报并更新状态、任务与交接。\n"
                 if filename == "README.md" and "agent/PROJECT.md" not in text:
                     text = text.rstrip() + "\n\n稳定背景：[项目上下文](PROJECT.md) · [长期记忆](MEMORY.md)；阶段状态与进度以 STATUS 为准。\n"
-                for key, value in {"NAME": name, "DATE": today(), "ID": identity, "STATE": "active", "GOAL": goal,
+                for key, value in {"NAME": name, "DATE": today(), "ID": identity, "STATE": layout["initial_state"], "GOAL": goal,
                                    "PATH": str(target), "VAULT": str(self.root / entry) if entry else "无（只保留索引）",
                                    "WORKSPACE": str(self.root), "PROJECT_TYPE": selection["project_type"],
                                    "TECHNOLOGY_STACK": selection["technology_stack"]}.items():
@@ -1137,7 +1140,7 @@ class ProjectWorkspace:
             self.save_registry(data, observed)
             self.update_indexes(data)
         context.log("已创建必要管理文件并更新索引；业务任务和备份尚未验证。")
-        return {"project_id": identity, "directory": str(target), "state": "active"}
+        return {"project_id": identity, "directory": str(target), "state": layout["initial_state"]}
 
     def index_outputs(self, data: dict) -> list[tuple[Path, str, str | None]]:
         rows = {"projects": [], "archive": []}
