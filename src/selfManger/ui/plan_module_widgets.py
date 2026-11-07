@@ -3,6 +3,8 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
     QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
+from .recurring_list import RecurringDragHandle
+
 
 def label(text, name="PlanSecondary"):
     widget = QLabel(text)
@@ -46,6 +48,8 @@ def install_action_row(page, item, row, names, can_check):
     layout = QHBoxLayout(card)
     layout.setContentsMargins(16, 14, 16, 14)
     layout.setSpacing(12)
+    if page.view == "recurring":
+        layout.addWidget(RecurringDragHandle(page.list, row["id"]))
     check = QCheckBox()
     check.setObjectName("PlanRowCheck")
     check.setAccessibleName(("标记未完成：" if row["done"] else "标记完成：") + row["title"])

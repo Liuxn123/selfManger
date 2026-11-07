@@ -391,6 +391,40 @@ class ActionCenter:
                 result.append(self._action_row(task, rule, target, done, day, plan))
         return sorted(result, key=self._action_sort_key)
 
+    def recurring_order(self) -> list[str]:
+        """Return series order, keeping new series after the saved series."""
+        rules = self.rules()
+        tasks = [task for task in self.store.planned_tasks()
+                 if task["id"] in rules and is_personal_action(task)]
+        tasks.sort(key=lambda task: (task["due_date"] or "9999",
+                   {"high": 0, "medium": 1, "low": 2}.get(task["priority"], 3),
+                   task["title"].casefold(), task["id"]))
+        order = self.store.setting("recurring_order", [])
+        if not isinstance(order, list) or any(not isinstance(identity, str) for identity in order):
+            raise UserError("周期计划排序记录无效，请检查应用数据。")
+        valid = {task["id"] for task in tasks}
+        order = list(dict.fromkeys(identity for identity in order if identity in valid))
+        present = set(order)
+        return order + [task["id"] for task in tasks if task["id"] not in present]
+
+    def recurring_actions(self, **filters) -> list[dict]:
+        order = {identity: index for index, identity in enumerate(self.recurring_order())}
+        rows = [row for row in self.actions("all", **filters) if row["repeat"]]
+        return sorted(rows, key=lambda row: order.get(row["id"], len(order)))
+
+    @atomic_action
+    def reorder_recurring(self, source: str, target: str, after: bool = False) -> list[str]:
+        """Move one series relative to another without dropping filtered series."""
+        order = self.recurring_order()
+        if source not in order or target not in order:
+            raise UserError("周期计划已发生变化，请刷新后重试。")
+        if source == target:
+            return order
+        order.remove(source)
+        order.insert(order.index(target) + int(after), source)
+        self.store.set_setting("recurring_order", order)
+        return order
+
     def project_tasks(self, project_id: str, project_root: str) -> list[dict]:
         """Combine project checklist tasks and personal actions for one project view."""
         tasks = self.store.planned_tasks(project_id=project_id, project_root=project_root)

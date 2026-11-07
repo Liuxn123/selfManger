@@ -19,6 +19,7 @@ from ..project_workspaces import ProjectWorkspace
 from ..workbench import work_root
 from .components import button, nav_icon
 from .repeat_options import RepeatOptions
+from .recurring_list import RecurringList
 from .plan_quick_create import MarkdownQuickCreate, QUICK_TEMPLATES, QUICK_TYPES
 from .plan_dialog import PlanDocumentDialog
 from .plan_module_widgets import (ModuleSummary, ReviewOverview, install_action_row,
@@ -383,7 +384,8 @@ class ActionPage(QWidget):
         self.content_layout.addWidget(self.module_summary)
         self.review_overview = ReviewOverview(self)
         self.content_layout.addWidget(self.review_overview)
-        self.list = QListWidget()
+        self.list = RecurringList()
+        self.list.seriesMoved.connect(self.reorder_recurring)
         self.list.setObjectName("ActionList")
         self.list.setSpacing(8)
         self.list.setWordWrap(True)
@@ -615,7 +617,9 @@ class ActionPage(QWidget):
                 except (OSError, ValueError, KeyError, UserError) as exc:
                     project_error = "项目列表暂不可用：" + str(exc)
             action_view = "today" if view == "today" else "all"
-            rows = self.service.actions("all" if plan_id or view in {"quick-create", "plans", "project-plans", "recurring", "review"} else action_view,
+            load_actions = self.service.recurring_actions if view == "recurring" else lambda **filters: self.service.actions(
+                "all" if plan_id or view in {"quick-create", "plans", "project-plans", "review"} else action_view, **filters)
+            rows = load_actions(
                     day=day, plan_id=plan_id, query=query if view in {"today", "recurring"} else "",
                     status=status if view not in {"plans", "project-plans"} else "all")
             all_rows = self.service.actions("all", day=day) if plan_id or view in {"today", "plans", "project-plans", "quick-create", "recurring"} else []
@@ -687,6 +691,7 @@ class ActionPage(QWidget):
         self.navigation.blockSignals(False)
 
     def render(self):
+        self.list.reordering_enabled = self.view == "recurring"
         names = dict((item["id"], item["name"]) for item in self.projects)
         plan = next((item for item in self.plans if item["id"] == self.plan_id), None)
         title = plan["title"] if plan else dict((key, title) for title, key, _icon in self.VIEWS).get(self.view, "计划与待办")
@@ -771,7 +776,7 @@ class ActionPage(QWidget):
             section = None
             rows = [row for row in self.rows if row.get("repeat")] if self.view == "recurring" else self.rows
             for row in rows:
-                group = "已完成" if row["done"] else "此前未完成" if row["overdue"] and self.view == "today" else "今日任务" if self.view == "today" else "周期打卡" if self.view == "recurring" else row["occurrence_day"] or "等待安排"
+                group = "周期打卡 · 拖动左侧手柄调整顺序" if self.view == "recurring" else "已完成" if row["done"] else "此前未完成" if row["overdue"] and self.view == "today" else "今日任务" if self.view == "today" else row["occurrence_day"] or "等待安排"
                 if section != group:
                     section = group
                     header = QListWidgetItem(group)
@@ -1105,6 +1110,15 @@ class ActionPage(QWidget):
         self.refresh()
         self.window.today_page.refresh()
         self.window.project_page.refresh()
+
+    def reorder_recurring(self, source, target, after):
+        if self.view != "recurring" or not self.list.isEnabled():
+            return
+        self.list.setEnabled(False)
+        identity = self.window.submit(None, "调整周期计划顺序",
+            lambda context: self.service.reorder_recurring(source, target, after),
+            lambda _result: self.notify_saved(), persist_result=False)
+        self.release_after(identity, lambda: (self.list.setEnabled(True), self.refresh()))
 
     def toggle_item(self, item):
         row = item.data(Qt.ItemDataRole.UserRole)
