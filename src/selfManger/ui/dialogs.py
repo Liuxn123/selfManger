@@ -56,9 +56,6 @@ class ResourceDialog(QDialog):
         hint = QLabel(note)
         hint.setWordWrap(True)
         layout.addWidget(hint)
-        self.automatic = QCheckBox("管家打开时，每天自动备份这项资料")
-        self.automatic.setChecked(bool(options.get("automatic_backup")))
-        layout.addWidget(self.automatic)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("保存资源")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
@@ -89,8 +86,6 @@ class ResourceDialog(QDialog):
             if not name:
                 raise UserError("请输入资源名称。")
             options = {**(self.original.options if self.original else {}), **values}
-            options["automatic_backup"] = self.automatic.isChecked()
-            options.setdefault("backup_interval_hours", 24)
             if self.kind == "script":
                 script = Path(options.get("script_path", "")).expanduser()
                 if not script.is_file():

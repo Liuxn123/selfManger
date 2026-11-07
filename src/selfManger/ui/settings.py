@@ -1,11 +1,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QFrame, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QScrollArea, QSpinBox, QTabBar, QTextEdit, QVBoxLayout, QWidget, QApplication)
+from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QLineEdit, QScrollArea, QTabBar, QTextEdit, QVBoxLayout, QWidget, QApplication)
 
 from .components import nav_icon
-from ..maintenance import backup_retention_count
 
 
 def build_settings(window):
@@ -145,17 +144,6 @@ def build_settings(window):
     password.addWidget(window.common_password_view)
     left_layout.addWidget(password_card)
 
-    options_card, options = card("自动备份保留数量",
-        "自动备份成功后，按此数量保留每个资源的旧版本。", "⚙", 2)
-    form = QFormLayout()
-    window.backup_keep = QSpinBox()
-    window.backup_keep.setRange(1, 100)
-    window.backup_keep.setValue(backup_retention_count(window.store))
-    window.backup_keep.setSuffix(" 份")
-    form.addRow("每个资源", window.backup_keep)
-    options.addLayout(form)
-    options.addWidget(button("保存保留数量", window.save_backup_retention), alignment=Qt.AlignmentFlag.AlignLeft)
-    left_layout.addWidget(options_card)
     status_card, status = card("当前状态", "查看已保存的资料与备份位置。", "✓")
     window.settings_mode_status = QLabel()
     window.settings_data_status = QLabel()

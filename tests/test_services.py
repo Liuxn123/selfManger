@@ -46,9 +46,6 @@ class ServiceTests(unittest.TestCase):
         destination = self.root / "backups" / ".." / "archives"
         self.assertEqual(service.set_backup_root(destination), destination.resolve())
         self.assertEqual(service.backup_root(), destination.resolve())
-        self.assertEqual(service.set_backup_retention(0), 1)
-        self.assertEqual(service.set_backup_retention(1000), 100)
-        self.assertEqual(self.store.setting("backup_keep"), 100)
 
     def test_backup_versions_own_archive_listing_and_evidence_status(self):
         service = ApplicationService(self.store)
@@ -149,7 +146,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(service.task("query-task")["state"], "success")
         self.assertEqual(service.evidence("query-evidence"), {"state": "checked"})
         self.assertEqual(service.backup_health(resource, self.root / "backups")["state"], "不支持")
-        self.assertFalse(service.backup_due(resource))
+        self.assertFalse(hasattr(service, "backup_due"))
         self.assertEqual(service.database_path, self.store.path)
 
     def test_config_round_trip_merges_without_overwriting_or_exporting_tasks(self):

@@ -27,11 +27,12 @@ class FixedBackupPasswordTests(unittest.TestCase):
         self.resource = Resource("测试资料", "folder", {"path": str(source), "automatic_backup": True})
         self.context = TaskContext()
 
-    def test_new_and_automatic_archives_use_fixed_password_without_credentials(self):
+    def test_manual_archives_use_fixed_password_and_preserve_previous_versions(self):
         with patch.object(self.service.secrets, "get", side_effect=AssertionError("must not read credentials")):
             result = self.service.backup(self.resource, self.context, "ignored-caller-password")
-            automatic = self.service.automatic_backup(self.resource, self.context)
-        for report in (result, automatic):
+            self.store.set_setting("backup_keep", 1)  # Obsolete policy must not prune manual archives.
+            second = self.service.backup(self.resource, self.context)
+        for report in (result, second):
             archive = Path(report["archive"])
             self.assertTrue(self.service.verify_backup(archive, BACKUP_PASSWORD, self.context)["valid"])
             with self.assertRaises(UserError):

@@ -15,7 +15,7 @@ from .runtime import ResourceLocks, TaskContext, run_process
 from .security import SecretStore
 from .storage import Store
 from .storage import now
-from .maintenance import backup_health, backup_retention_count, fingerprint, retention_candidates
+from .maintenance import backup_health, fingerprint
 
 MANAGER_BACKUP_ID = "selfMangerDatabase"
 OVERALL_BACKUP_ID = "selfMangerOverall"
@@ -50,13 +50,6 @@ class ApplicationService:
         root = Path(value).expanduser().resolve()
         self.store.set_setting("backup_root", str(root))
         return root
-
-    def set_backup_retention(self, count: int) -> int:
-        """Persist a retention count within the supported policy bounds."""
-        from .maintenance import MIN_BACKUP_KEEP, MAX_BACKUP_KEEP
-        normalized = max(MIN_BACKUP_KEEP, min(MAX_BACKUP_KEEP, int(count)))
-        self.store.set_setting("backup_keep", normalized)
-        return normalized
 
     def set_project_workspace_root(self, value: str | Path) -> Path:
         root = Path(value).expanduser().resolve()
@@ -145,10 +138,6 @@ class ApplicationService:
         versions = self.backup_versions(resource, root)
         health = backup_health(self.store, resource, root, candidates=versions)
         return {"health": health, "versions": versions}
-
-    def backup_due(self, resource: Resource) -> bool:
-        from .maintenance import is_due
-        return is_due(self.store, resource)
 
     def set_workbench_root(self, value: str | Path) -> Path:
         root = Path(value).expanduser().resolve()
@@ -372,39 +361,6 @@ class ApplicationService:
         evidence = self.store.evidence(str(source.resolve()))
         self.store.save_evidence(str(source.resolve()), {**evidence, "rehearsed_at": now()})
         return {"valid": True, "identical_files": count, "note": "已在临时目录实际恢复并逐文件校验；临时资料已清理，原目录未覆盖。"}
-
-    def automatic_backup(self, resource: Resource, context: TaskContext) -> dict:
-        if resource.kind not in {"project", "folder", "script", "vault"} or not resource.options.get("automatic_backup"):
-            raise UserError("此资源没有启用自动备份。")
-        from .maintenance import is_due
-        if not is_due(self.store, resource):
-            return {"skipped": True, "note": "尚未到备份时间。"}
-        password = BACKUP_PASSWORD
-        self.store.save_evidence("schedule:" + resource.id, {"last_attempt_at": now()})
-        result = self.backup(resource, context, password)
-        if resource.kind in {"project", "folder", "script", "vault"}:
-            keep = backup_retention_count(self.store)
-            for old in retention_candidates(self.backup_root(), resource.id, keep, result["archive"]):
-                context.checkpoint()
-                try:
-                    old_report = archives.verify_archive(old, password, context)
-                    if old_report.get("resource_id") != resource.id:
-                        context.log("旧版本归属不匹配，已保留。")
-                        continue
-                except UserError:
-                    context.log("旧版本无法校验或口令已更换，已保留。")
-                    continue
-                if old.name == "backup.amb":
-                    (old.parent / "metadata.json").unlink(missing_ok=True)
-                    old.unlink()
-                    try:
-                        old.parent.rmdir()
-                    except OSError:
-                        context.log("旧版本目录含有未识别文件，已保留目录。")
-                else:
-                    old.unlink()
-                    old.with_suffix(".json").unlink(missing_ok=True)
-        return result
 
     def plan_restore(self, resource: Resource, context: TaskContext, *, source: str = "", target: str = "", password: str = "", folders: dict[str, str] | None = None) -> RestorePlan:
         if resource.kind not in {"project", "folder", "script", "vault"}:

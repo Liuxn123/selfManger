@@ -244,7 +244,7 @@ class ResourcePage(QWidget):
         tasks = self.window.service.task_summaries(limit=5, resource_id=resource.id)
         recent_text = "\n\n".join(readable_time(task['started_at']) + " · " + STATE_LABELS.get(task['state'], task['state']) + "\n" + task['title'] for task in tasks) or "这项资料还没有操作记录。检查状态、备份或恢复后，会显示在这里。"
         self.recent_details.setPlainText(recent_text)
-        policy_note = "每天自动备份 · 管家打开时生效" if resource.options.get("automatic_backup") else "自动备份未开启 · 可在编辑中设置"
+
         recent_html = "<br>".join(html.escape(readable_time(task['started_at']) + " · " + STATE_LABELS.get(task['state'], task['state']) + " · " + task['title']) for task in tasks[:3]) or "还没有操作记录。完成检查、备份或恢复后，会显示在这里。"
         overview = (
             "<h2>" + html.escape(resource.name) + "</h2>"
@@ -254,7 +254,7 @@ class ResourcePage(QWidget):
             "<p>资料范围：" + html.escape(str((observation or {}).get('counts', {}).get('sessions', '尚未读取')) + (' 个会话' if (observation or {}).get('counts', {}).get('sessions') is not None else '')) + "</p></td>"
             "<td width='58%' bgcolor='#f7f9fc' valign='top'><h3>当前资料</h3>" + summary + "</td></tr>"
             "<tr><td bgcolor='#fff8ed' valign='top'><h3>恢复演练 / 校验</h3><p><b>" + ("已通过" if health.get('rehearsed') else "已校验" if health.get('verified') else "尚未执行") + "</b></p>"
-            "<p>建议至少定期校验一次，确认备份完整且可恢复。</p><p>" + html.escape(policy_note) + "</p></td>"
+            "<p>可手动创建备份，定期校验，确认备份完整且可恢复。</p></td>"
             "<td bgcolor='#f7f9fc' valign='top'><h3>最近操作</h3><p>" + recent_html + "</p></td></tr>"
             "</table>"
         )
@@ -345,7 +345,6 @@ class MainWindow(QMainWindow):
         self.closed = False
         self.resource_states: dict[str, str] = {r.id: "最近已检测" for r in self.service.resources() if self.service.evidence("observe:" + r.id)}
         self.observations: dict[str, dict] = {r.id: self.service.evidence("observe:" + r.id) for r in self.service.resources() if self.service.evidence("observe:" + r.id)}
-        self.automatic_retry: dict[str, float] = {}
         self.setWindowTitle(f"selfManger · {__version__}")
         app_icon = QIcon(str(Path(__file__).resolve().parents[1] / "assets/ui/selfManger.svg"))
         self.setWindowIcon(app_icon)
@@ -472,9 +471,6 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self.refresh_tasks)
-        self.schedule_timer = QTimer(self)
-        self.schedule_timer.setInterval(60_000)
-        # Legacy backup scheduler is intentionally inactive; data safety now tracks local files.
         QTimer.singleShot(0, self.import_legacy_tasks)
         if self.service.project_workspace_root():
             QTimer.singleShot(0, self.project_page.refresh)
@@ -751,15 +747,6 @@ class MainWindow(QMainWindow):
         if hasattr(self, "today_page"):
             self.today_page.refresh_attention()
         # Process polling has its own timer; document reads must not trigger it.
-
-    def run_automatic_backup(self) -> None:
-        if self.jobs:
-            return
-        for resource in self.service.backup_resources():
-            if self.service.backup_due(resource) and time.monotonic() >= self.automatic_retry.get(resource.id, 0):
-                self.automatic_retry[resource.id] = time.monotonic() + 300
-                self.submit(resource, resource.name + " · 自动备份", lambda context, resource=resource: self.service.automatic_backup(resource, context))
-                break
 
     def unlock_vault(self) -> None:
         if self.jobs:
@@ -1214,13 +1201,6 @@ class MainWindow(QMainWindow):
             self.settings_status_update()
         self.statusBar().showMessage("设置已保存")
 
-    def save_backup_retention(self) -> None:
-        if self.jobs:
-            QMessageBox.information(self, "任务运行中", "请在任务完成后修改保留数量。")
-            return
-        self.service.set_backup_retention(self.backup_keep.value())
-        self.statusBar().showMessage("自动备份保留数量已保存")
-
     def change_backup_location(self) -> None:
         if self.jobs:
             QMessageBox.information(self, "任务运行中", "请等待任务完成后再更改位置。")
@@ -1281,7 +1261,6 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.timer.stop()
-        self.schedule_timer.stop()
         self.closed = True
         self.project_page.stop_updates()
         self.today_page.stop_updates()

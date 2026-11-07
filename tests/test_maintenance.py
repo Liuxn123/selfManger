@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-import json
 import shutil
 import sqlite3
 import unittest
 from tests.support import TestDirectory
 from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from selfManger import archives
 from selfManger.application import ApplicationService, BACKUP_PASSWORD
 from selfManger.domain import Resource, UserError
-from selfManger.maintenance import backup_health, backup_retention_count, is_due
+from selfManger.maintenance import backup_health
 from selfManger.security import SecretStore
 from selfManger.storage import Store, now
 from selfManger.runtime import TaskContext
@@ -37,16 +35,6 @@ class MaintenanceTests(unittest.TestCase):
         self.store.save_resource(self.resource)
         self.context = TaskContext()
         self.password = BACKUP_PASSWORD
-
-    def test_backup_retention_setting_falls_back_and_clamps(self):
-        self.store.set_setting("backup_keep", None)
-        self.assertEqual(backup_retention_count(self.store), 10)
-        self.store.set_setting("backup_keep", "invalid")
-        self.assertEqual(backup_retention_count(self.store), 10)
-        self.store.set_setting("backup_keep", 0)
-        self.assertEqual(backup_retention_count(self.store), 1)
-        self.store.set_setting("backup_keep", 1000)
-        self.assertEqual(backup_retention_count(self.store), 100)
 
     def test_portable_paths_and_data_follow_a_changed_drive(self):
         local = self.usb / "projects/local"
@@ -108,30 +96,6 @@ class MaintenanceTests(unittest.TestCase):
         vault.lock()
         vault.unlock("fixture-master-password")
         self.assertEqual([vault.get(key) for key in ["a", "b", "c"]], ["fixture-a", "fixture-b", "fixture-c"])
-
-    def test_automatic_backup_cadence_and_retention_preserve_originals(self):
-        self.service.secrets.unlock("fixture-master-password")
-        self.service.secrets.save(self.resource.id + ":backup", self.password)
-        first = self.service.backup(self.resource, self.context, self.password)
-        second = self.service.backup(self.resource, self.context, self.password)
-        # Make ordering explicit even on a fast filesystem / same-second creation.
-        for value, stamp in [(first, "2020-01-01T00:00:00+00:00"), (second, "2021-01-01T00:00:00+00:00")]:
-            sidecar = Path(value["archive"]).with_name("metadata.json")
-            metadata = json.loads(sidecar.read_text())
-            metadata["created_at"] = stamp
-            sidecar.write_text(json.dumps(metadata))
-        self.store.set_setting("backup_keep", 2)
-        latest = self.service.automatic_backup(self.resource, self.context)
-        self.assertFalse(Path(first["archive"]).exists())
-        self.assertTrue(Path(second["archive"]).exists())
-        self.assertTrue(Path(latest["archive"]).exists())
-        self.assertTrue((self.source / "成果.md").exists())
-        self.assertFalse(is_due(self.store, self.resource))
-        self.assertTrue(is_due(self.store, self.resource, datetime.now(timezone.utc) + timedelta(days=2)))
-
-
-
-
 
 
 if __name__ == "__main__":

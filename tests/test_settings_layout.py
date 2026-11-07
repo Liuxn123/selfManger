@@ -29,14 +29,12 @@ class SettingsLayoutTests(unittest.TestCase):
             self.app.processEvents()
         return window
 
-    def test_backup_browse_requires_save_and_does_not_change_retention(self):
+    def test_backup_browse_requires_save_and_preserves_existing_archive(self):
         window = self.open_settings()
         old_root = window.service.backup_root()
         old_root.mkdir(parents=True, exist_ok=True)
         original = old_root / "old.amb"
         original.write_bytes(b"existing archive")
-        original_keep = window.store.setting("backup_keep", 10)
-        window.backup_keep.setValue(23)
         destination = self.root / "new-backups"
         with patch("selfManger.ui.window.QFileDialog.getExistingDirectory", return_value=str(destination)):
             window.change_backup_location()
@@ -45,19 +43,25 @@ class SettingsLayoutTests(unittest.TestCase):
         self.assertNotIn(str(destination), window.settings_backup_status.text())
         window.save_settings()
         self.assertEqual(window.service.backup_root(), destination.resolve())
-        self.assertEqual(window.store.setting("backup_keep", 10), original_keep)
         self.assertEqual(original.read_bytes(), b"existing archive")
         self.assertFalse(destination.exists())
 
-    def test_retention_save_does_not_apply_unsaved_backup_path(self):
+    def test_legacy_automatic_options_have_no_scheduler_or_settings(self):
+        from selfManger.domain import Resource
+        from selfManger.ui.dialogs import ResourceDialog
         window = self.open_settings()
-        old_root = window.service.backup_root()
-        window.backup_path.setText(str(self.root / "unsaved-backups"))
-        window.backup_keep.setValue(17)
-        window.save_backup_retention()
-        self.assertEqual(window.store.setting("backup_keep"), 17)
-        self.assertEqual(window.service.backup_root(), old_root)
-        self.assertIn("尚未保存", window.settings_backup_feedback.text())
+        window.store.set_setting("backup_keep", 1)
+        resource = Resource("旧配置", "folder", {"path": str(self.root), "automatic_backup": True,
+                                                 "backup_interval_hours": 1})
+        dialog = ResourceDialog(window, "folder", resource)
+        self.assertFalse(hasattr(dialog, "automatic"))
+        self.assertFalse(hasattr(window, "backup_keep"))
+        self.assertFalse(hasattr(window, "schedule_timer"))
+        self.assertFalse(hasattr(window, "run_automatic_backup"))
+        self.assertFalse(hasattr(window.service, "automatic_backup"))
+        self.assertFalse(hasattr(window.service, "backup_due"))
+        self.assertEqual(window.store.setting("backup_keep"), 1)
+        dialog.deleteLater()
 
     def test_original_backup_location_workflow_with_workspace_fixture(self):
         from tests.test_ui_management import ManagementUITests
@@ -77,8 +81,7 @@ class SettingsLayoutTests(unittest.TestCase):
             window.backup_path.setText(str(self.root / "pending"))
             with patch("selfManger.ui.window.QMessageBox.information") as feedback:
                 window.save_settings()
-                window.save_backup_retention()
-                self.assertEqual(feedback.call_count, 2)
+                self.assertEqual(feedback.call_count, 1)
         finally:
             window.jobs.clear()
         self.assertEqual(window.service.backup_root(), old_root)
