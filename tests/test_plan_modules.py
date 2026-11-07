@@ -67,6 +67,10 @@ class PlanModuleTests(unittest.TestCase):
                          ["每日计划", "长期计划", "周期计划", "周月复盘", "项目计划"])
         self.assertEqual(page.view, "today")
         self.assertEqual(page.navigation.currentItem().text(), "每日计划")
+        for count in (2, 0):
+            page.update_navigation(count)
+            self.assertEqual(page.navigation.item(0).text(), f"每日计划    {count}" if count else "每日计划")
+            self.assertEqual(page.navigation.item(1).text(), "长期计划")
         for view, kind in (("today", "daily"), ("plans", "longterm"), ("recurring", "recurring")):
             page.select_view(view)
             self.settle(window)

@@ -682,12 +682,16 @@ class ActionPage(QWidget):
 
     def update_navigation(self, count):
         self.navigation.blockSignals(True)
-        self.navigation.item(1).setText(f"每日计划    {count}" if count else "每日计划")
+        titles = {key: title for title, key, _icon in self.VIEWS}
         current = (self.view, self.plan_id)
         for index in range(self.navigation.count()):
-            if self.navigation.item(index).data(Qt.ItemDataRole.UserRole) == (current[0], None):
+            item = self.navigation.item(index)
+            view, plan_id = item.data(Qt.ItemDataRole.UserRole)
+            if plan_id is None and view in titles:
+                title = titles[view]
+                item.setText(f"{title}    {count}" if view == "today" and count else title)
+            if (view, plan_id) == (current[0], None):
                 self.navigation.setCurrentRow(index)
-                break
         self.navigation.blockSignals(False)
 
     def render(self):
