@@ -139,8 +139,7 @@ class WorkbenchModuleTests(unittest.TestCase):
         self.assertTrue(page.group_blocks["done"].isHidden())
         titles = [page.attention.item(index).data(ROW_DATA)["title"]
                   for index in range(page.attention.count())]
-        self.assertIn("逾期与遗留行动", titles)
-        self.assertIn("到期或逾期的计划", titles)
+        self.assertEqual(titles, ["到期计划"])
         self.assertEqual(page.focus.fraction.text(), "0 / 2")
         self.assertEqual(len(page.rhythm), 7)
         self.assertTrue(any(day["today"] for day in page.rhythm))
@@ -149,10 +148,11 @@ class WorkbenchModuleTests(unittest.TestCase):
         expected = sum(value.isoformat() in days for value in (today, today - timedelta(days=2)))
         self.assertEqual(sum(day["planned"] for day in page.rhythm), expected)
         item = next(page.attention.item(index) for index in range(page.attention.count())
-                    if page.attention.item(index).data(ROW_DATA)["title"] == "逾期与遗留行动")
+                    if page.attention.item(index).data(ROW_DATA)["title"] == "到期计划")
         page.open_attention(item)
         self.settle(window)
-        self.assertEqual((window.navigation.currentRow(), window.planning_page.view), (window.PLAN, "today"))
+        self.assertEqual((window.navigation.currentRow(), window.planning_page.view), (window.PLAN, "plans"))
+        self.assertEqual(window.planning_page.editor.title.text(), "到期计划")
         self.assertEqual(window.planning_page.day, today)
 
     def test_workbench_cards_stack_without_dropping_content(self):

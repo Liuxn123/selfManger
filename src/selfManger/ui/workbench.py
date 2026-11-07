@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QL
 
 from ..domain import UserError
 from ..action_center import ActionCenter
+from ..dashboard_reminders import import_dashboard_reminders, review_reminders
 from ..project_workspaces import ProjectWorkspace
 from ..runtime import TaskContext
 from ..workbench import work_root, markdown_uri, project_context
@@ -132,7 +133,7 @@ class TodayPage(MarkdownPage):
         self.day, self.report, self.projects = date.today(), None, []
         self.rhythm: list[dict] = []
         self.reminders: list[dict] = []
-        self.module_attention: list[dict] = []
+        self.longterm_plans: list[dict] = []
         self.group_titles = {key: title for key, title, _tone in self.GROUPS}
         self.follow_today = True
         self.loaded_once = False
@@ -254,9 +255,9 @@ class TodayPage(MarkdownPage):
         self.attention_card = Section("待我处理", 11, "全部计划 →", self.open_plan_records)
         self.attention = TodayList("attention")
         self.attention.itemClicked.connect(self.open_attention)
-        self.attention.setToolTip("这里只列需要你决定或补做的事，点击打开对应位置。")
+        self.attention.setToolTip("展示正在推进的长期计划，点击编辑计划。")
         self.attention_card.body.addWidget(self.attention, 1)
-        self.attention_hint = attention_hint = label("点击事项，前往对应位置处理", "TodayMuted")
+        self.attention_hint = attention_hint = label("点击长期计划，查看或编辑", "TodayMuted")
         attention_hint.setWordWrap(True)
         self.attention_card.body.addWidget(attention_hint)
 
@@ -434,6 +435,7 @@ class TodayPage(MarkdownPage):
         root = self.window.service.project_workspace_root()
         selected_day = self.day
         def read(context):
+            import_dashboard_reminders(self.window.service, context)
             from ..task_migration import migrate_legacy_tasks
             migrate_legacy_tasks(self.window.store, notes_root, context)
             center = ActionCenter(self.window.store)
@@ -472,31 +474,11 @@ class TodayPage(MarkdownPage):
                     except (UserError, OSError):
                         errors.append(item["name"] + "：项目状态需要检查。")
                 watches += [str(workspace.registry_path), str(workspace.registry_path.parent)]
-            reminders = [{"kind": "plan_due", "title": item["title"], "day": item["due_date"],
-                          "detail": "今天到期" if item["due_date"] == selected_day.isoformat() else "已逾期", "plan_id": item["id"]}
-                         for item in center.plans() if item["status"] not in {"done", "archived"}
-                         and item["due_date"] and item["due_date"] <= selected_day.isoformat()]
-            completed_reviews = {item["period_key"] for item in center.reviews()}
-            week_end = selected_day - timedelta(days=(selected_day.weekday() + 1) % 7)
-            week_start_review = week_end - timedelta(days=6)
-            week_iso = week_start_review.isocalendar()
-            week_key = f"weekly:{week_iso.year}-W{week_iso.week:02d}"
-            if week_key not in completed_reviews:
-                reminders.append({"kind": "review", "title": "周复盘", "day": week_end.isoformat(),
-                                  "detail": "今天完成周复盘" if selected_day == week_end else "周复盘待完成",
-                                  "period_key": week_key})
-            month_start = selected_day.replace(day=1)
-            month_end = (month_start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-            if selected_day < month_end:
-                month_end = month_start - timedelta(days=1)
-                month_start = month_end.replace(day=1)
-            month_key = f"monthly:{month_start:%Y-%m}"
-            if month_key not in completed_reviews:
-                reminders.append({"kind": "review", "title": "月度复盘", "day": month_end.isoformat(),
-                                  "detail": "今天完成月度复盘" if selected_day == month_end else "月度复盘待完成",
-                                  "period_key": month_key})
+            reminders = review_reminders(center, selected_day)
             return {"daily": report, "projects": projects, "errors": errors, "watches": watches,
-                    "reminders": reminders, "rhythm": rhythm, "plan_errors": document_report["errors"],
+                    "reminders": reminders, "longterm_plans": [item for item in center.plans()
+                        if item["status"] in {"planned", "active"}],
+                    "rhythm": rhythm, "plan_errors": document_report["errors"],
                     "plan_migrated": document_report["updated"]}
         self.read_background(read, self.render)
 
@@ -504,6 +486,7 @@ class TodayPage(MarkdownPage):
         if not self.matches_day(report["daily"]):
             return
         self.projects = report["projects"]
+        self.longterm_plans = report.get("longterm_plans", [])
         self.render_rhythm(report.get("rhythm", []))
         self.render_daily(report["daily"], report.get("reminders", []), report.get("plan_errors", []),
                           report.get("plan_migrated", 0))
@@ -654,41 +637,13 @@ class TodayPage(MarkdownPage):
         self.watch(report.get("watches", []))
 
     def refresh_module_tiles(self):
-        """Reuse what neighbouring pages already loaded; the workbench never scans on its own."""
-        rows = []
-        from .safety import HEALTHY_STATES
-        safety = getattr(self.window, "safety_page", None)
-        entries = list(getattr(safety, "entries", []) or [])
-        if entries:
-            pending = [entry for entry in entries
-                       if (entry.get("health") or {}).get("state") not in HEALTHY_STATES]
-            if pending:
-                first = pending[0]["resource"].name
-                rows.append({"title": "资料备份待校验", "detail": first + (f" 等 {len(pending)} 项" if len(pending) > 1 else ""),
-                             "count": len(pending), "tone": "warning", "goto": ("safety", None)})
-        self.module_attention = rows
+        """Module health no longer adds notices to the long-term plan card."""
         self.refresh_attention()
 
     def attention_rows(self):
-        rows = []
-        tasks = (self.report or {}).get("tasks", [])
-        overdue = [row for row in tasks if row.get("overdue_origin") and not row.get("done")]
-        if overdue:
-            rows.append({"title": "逾期与遗留行动", "detail": "最早 " + str(overdue[0].get("overdue_origin")) + " · 补做或放弃",
-                         "count": len(overdue), "tone": "danger", "goto": ("plan", "today")})
-        due = [item for item in self.reminders if item.get("kind") == "plan_due"]
-        if due:
-            rows.append({"title": "到期或逾期的计划", "detail": due[0]["title"] + f" · 期限 {due[0]['day']}",
-                         "count": len(due), "tone": "warning", "goto": ("plan", "plans")})
-        for item in self.reminders:
-            if item.get("kind") != "review":
-                continue
-            monthly = str(item.get("period_key", "")).startswith("monthly:")
-            rows.append({"title": "月度复盘待写" if monthly else "周复盘待写",
-                         "detail": f"{item['detail']} · {item['day']}",
-                         "count": 1, "tone": "accent", "goto": ("review", "monthly" if monthly else "weekly")})
-        rows += self.module_attention
-        return rows
+        return [{"title": plan["title"], "detail": "推进中 · " + ("截止 " + plan["due_date"] if plan.get("due_date") else "无期限"),
+                 "tone": "accent", "plan_id": plan["id"], "goto": ("longterm", plan["id"])}
+                for plan in self.longterm_plans]
 
     def refresh_attention(self, reminders=None):
         if reminders is not None:
@@ -703,7 +658,7 @@ class TodayPage(MarkdownPage):
             self.attention.addItem(item)
         self.attention.blockSignals(False)
         if not rows:
-            empty = QListWidgetItem("没有悬而未决的事，按今天的节奏推进就好。")
+            empty = QListWidgetItem("暂无推进中的长期计划。")
             empty.setFlags(Qt.ItemFlag.ItemIsEnabled)
             self.attention.addItem(empty)
         # Fit the rows exactly, so the card reports the height it really needs.
@@ -778,7 +733,10 @@ class TodayPage(MarkdownPage):
                 self.window.planning_page.open_plan_editor(data.get("plan_id"))
             return
         target, value = data["goto"]
-        if target == "plan":
+        if target == "longterm":
+            self.open_plan_view("plans")
+            self.window.planning_page.open_plan_editor(value)
+        elif target == "plan":
             self.open_plan_view(value or "all")
         elif target == "review":
             self.open_plan_view("review")

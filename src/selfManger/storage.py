@@ -79,9 +79,13 @@ class Store:
         self.portable_root = self.root.parent if (self.root.parent / "portable.json").is_file() else None
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "manager.sqlite3"
+        new_database = not self.path.exists()
         self._local = threading.local()
         self.session_id = uuid4().hex
         self._migrate()
+        if new_database:
+            # Fresh installations have no legacy dashboard reminders to import.
+            self.set_setting("dashboard_reminders_imported_v1", True)
         from .document_transactions import recover_documents
         recover_documents(self)
 

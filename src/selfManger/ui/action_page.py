@@ -607,6 +607,8 @@ class ActionPage(QWidget):
         view, plan_id, query, status, day = self.view, self.plan_id, self.search.text(), self.status.currentData(), self.day
         def load(context):
             context.checkpoint()
+            from ..dashboard_reminders import import_dashboard_reminders
+            import_dashboard_reminders(self.window.service, context)
             document_report = self.service.documents.migrate_legacy_documents(context)
             projects = []
             configured = self.window.service.project_workspace_root()

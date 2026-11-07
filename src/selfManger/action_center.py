@@ -389,7 +389,13 @@ class ActionCenter:
                 if query.casefold() not in title_context.casefold() or (status == "open" and done) or (status == "done" and not done):
                     continue
                 result.append(self._action_row(task, rule, target, done, day, plan))
-        return sorted(result, key=self._action_sort_key)
+        result.sort(key=self._action_sort_key)
+        if view == "today" and any(row["repeat"] and not row["done"] for row in result):
+            order = {identity: index for index, identity in enumerate(self.recurring_order())}
+            recurring = iter(sorted((row for row in result if row["repeat"] and not row["done"]),
+                                    key=lambda row: order.get(row["id"], len(order))))
+            result = [next(recurring) if row["repeat"] and not row["done"] else row for row in result]
+        return result
 
     def recurring_order(self) -> list[str]:
         """Return series order, keeping new series after the saved series."""
