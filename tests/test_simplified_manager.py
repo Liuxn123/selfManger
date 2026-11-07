@@ -14,10 +14,9 @@ from selfManger.domain import Resource, UserError
 from selfManger.runtime import TaskContext
 from selfManger.snapshots import snapshot_file
 from selfManger.storage import Store
-from selfManger.ui.projects import ProjectGitStatusDialog as ProjectPageGitStatusDialog, ProjectLogView
-from selfManger.ui.project_git_dialog import ProjectGitStatusDialog
+from selfManger.ui.projects import ProjectLogView
 from selfManger.ui.window import MainWindow
-from selfManger.application import ApplicationService
+from selfManger.application import ApplicationService, BACKUP_PASSWORD
 from selfManger.work_summaries import MAX_SUMMARY_BYTES, LEGACY_WORK_SUMMARY_SOURCE
 
 
@@ -90,69 +89,26 @@ class SimplifiedManagerTests(unittest.TestCase):
         self.assertIn("Technical rules", browser.toPlainText())
         widget.deleteLater()
 
-    def test_git_status_dialog_renders_report_and_routes_controls_to_page_callback(self):
-        actions = []
-        report = {
-            "ok": True,
-            "branch": "main",
-            "tracking": "origin/main",
-            "ahead": 2,
-            "behind": 1,
-            "change_count": 2,
-            "staged": 1,
-            "unstaged": 1,
-            "untracked": 1,
-            "files": [
-                {"path": "src/ready.py", "state": "M", "staged": True, "unstaged": False},
-                {"path": "src/new.py", "state": "??", "staged": False, "unstaged": True},
-            ],
-            "commit": {"hash": "abc123", "subject": "fixture change", "time": "2026-10-31"},
-            "remotes": [
-                ("origin", "fetch", "https://example.invalid/repo.git"),
-                ("origin", "push", "https://example.invalid/repo.git"),
-            ],
-            "summary": "工作区有变更",
-        }
-        dialog = ProjectGitStatusDialog(None, "项目", "repo", report,
-                                        lambda *action: actions.append(action))
-        self.assertEqual(dialog.branch_label.text(), "分支  main")
-        self.assertIs(ProjectPageGitStatusDialog, ProjectGitStatusDialog)
-        self.assertEqual(dialog.files_tree.topLevelItemCount(), 2)
-        unstaged = dialog.files_tree.topLevelItem(1)
-        self.assertEqual(unstaged.childCount(), 1)
-        file_action = dialog.files_tree.itemWidget(unstaged.child(0), 2)
-        file_action.click()
-        self.assertEqual(actions.pop(), ("stage_file", "", "src/new.py"))
-        self.assertTrue(dialog.pull_button.isEnabled())
-        self.assertTrue(dialog.push_button.isEnabled())
-        self.assertFalse(dialog.commit_button.isEnabled())
-        dialog.commit_input.setText("fixture commit")
-        dialog.commit_button.click()
-        self.assertEqual(actions.pop(), ("commit", "fixture commit"))
-        dialog.stage_button.click()
-        self.assertEqual(actions.pop(), ("stage", ""))
-        with patch("selfManger.ui.project_git_dialog.QMessageBox.question",
-                   return_value=QMessageBox.StandardButton.Yes):
-            dialog.confirm_remote("push")
-        self.assertEqual(actions, [("push", "")])
-        dialog.set_busy(True)
-        self.assertFalse(dialog.push_button.isEnabled())
-        dialog.set_busy(False)
-        dialog.close()
-        dialog.deleteLater()
+    def test_project_git_controls_are_removed(self):
+        window = MainWindow(Store(self.root / "data"))
+        self.assertFalse(hasattr(window.project_page, "git_status_button"))
+        self.assertFalse(hasattr(window.project_page, "inspect_git_status"))
+        from tests.support import wait_for_idle
+        wait_for_idle(self.app, window)
+        window.close()
 
-    def test_single_session_password_applies_to_all_resources_without_disk_credentials(self):
+    def test_old_password_does_not_change_fixed_backup_password(self):
         store = Store(self.root / "data")
         window = MainWindow(store)
         a, b = Resource("A", "agent", {}), Resource("B", "vault", {})
         self.assertEqual(window.resolve_password(a, "fixture-password", True), "fixture-password")
-        self.assertEqual(window.resolve_password(b, ""), "fixture-password")
+        self.assertEqual(window.resolve_password(b, ""), BACKUP_PASSWORD)
         self.assertEqual(window.resolve_password(b, "old-backup-password"), "old-backup-password")
         self.assertNotIn("fixture-password", store.path.read_bytes().decode(errors="ignore"))
         from tests.support import wait_for_idle
         wait_for_idle(self.app, window)
         window.close()
-        self.assertEqual(window.service.common_password, "")
+        self.assertEqual(window.service.common_password, BACKUP_PASSWORD)
 
     def test_work_summary_is_persistent_append_only_user_content(self):
         legacy_path = self.root / "data" / "work-summary.md"

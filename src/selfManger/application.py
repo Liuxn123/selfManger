@@ -19,6 +19,7 @@ from .maintenance import backup_health, backup_retention_count, fingerprint, ret
 
 MANAGER_BACKUP_ID = "selfMangerDatabase"
 OVERALL_BACKUP_ID = "selfMangerOverall"
+BACKUP_PASSWORD = "selfManger"
 
 def build_registry() -> AdapterRegistry:
     registry = AdapterRegistry()
@@ -35,10 +36,10 @@ class ApplicationService:
         self.registry = build_registry()
         self.locks = ResourceLocks()
         self.secrets = SecretStore(store.portable_root)
-        try:
-            self.common_password = self.secrets.get("common:backup") or ""
-        except UserError:
-            self.common_password = ""
+
+    @property
+    def common_password(self) -> str:
+        return BACKUP_PASSWORD
 
     def backup_root(self) -> Path:
         default = (self.store.portable_root / "backups") if self.store.portable_root else self.store.root / "backups"
@@ -216,6 +217,7 @@ class ApplicationService:
         self.store.remove_resource(identity)
 
     def backup_overall(self, destination: Path, password: str, context: TaskContext) -> dict:
+        password = BACKUP_PASSWORD
         from .combined_backup import capture
         self._import_legacy_work_summary()
         with tempfile.TemporaryDirectory(prefix="selfManger-overall-") as temporary:
@@ -228,6 +230,7 @@ class ApplicationService:
 
     def backup_manager(self, destination: Path, password: str, context: TaskContext) -> dict:
         """Export a consistent database, without runtime locks or credential files."""
+        password = BACKUP_PASSWORD
         from .snapshots import snapshot_file
         self._import_legacy_work_summary()
         destination = destination.expanduser().resolve()
@@ -280,6 +283,7 @@ class ApplicationService:
             return report
 
     def backup(self, resource: Resource, context: TaskContext, password: str = "") -> dict:
+        password = BACKUP_PASSWORD
         adapter = self.registry.get(resource)
         with self.locks.acquire(self.lock_keys(resource)):
             if resource.id == MANAGER_BACKUP_ID:
@@ -375,11 +379,7 @@ class ApplicationService:
         from .maintenance import is_due
         if not is_due(self.store, resource):
             return {"skipped": True, "note": "尚未到备份时间。"}
-        password = ""
-        if resource.kind in {"project", "folder", "script", "vault"}:
-            password = self.common_password or self.secrets.get(resource.id + ":backup") or ""
-            if not password:
-                return {"skipped": True, "note": "请在设置中输入统一备份密码；本次打开期间有效。"}
+        password = BACKUP_PASSWORD
         self.store.save_evidence("schedule:" + resource.id, {"last_attempt_at": now()})
         result = self.backup(resource, context, password)
         if resource.kind in {"project", "folder", "script", "vault"}:

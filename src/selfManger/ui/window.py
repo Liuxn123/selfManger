@@ -732,10 +732,6 @@ class MainWindow(QMainWindow):
         from .settings import build_settings
         build_settings(self)
 
-    def toggle_settings_advanced(self, expanded: bool) -> None:
-        self.settings_advanced.setVisible(expanded)
-        self.settings_advanced_toggle.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
-
     def show_guide(self) -> None:
         from .help import GuideDialog
         GuideDialog(self).exec()
@@ -780,7 +776,6 @@ class MainWindow(QMainWindow):
                 return
         try:
             self.service.secrets.unlock(password)
-            self.service.common_password = self.service.secrets.get("common:backup") or ""
             self.refresh_vault_status()
             self.refresh_common_password()
             self.statusBar().showMessage("便携口令库已解锁；关闭程序后自动锁定")
@@ -792,7 +787,6 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "任务运行中", "请在任务结束后锁定口令库。")
             return
         self.service.secrets.lock()
-        self.service.common_password = ""
         self.refresh_vault_status()
         self.refresh_common_password()
         self.statusBar().showMessage("便携口令库已锁定")
@@ -920,114 +914,18 @@ class MainWindow(QMainWindow):
         dialog = PasswordDialog(self, creating)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
-        return dialog.password.text(), dialog.remember.isChecked()
+        return dialog.password.text(), False
 
     def resolve_password(self, resource: Resource, supplied: str, remember: bool = False) -> str:
-        password = supplied or self.service.common_password or self.service.secrets.get("common:backup") or self.service.secrets.get(resource.id + ":backup")
-        if not password:
-            raise UserError("请在设置中输入统一备份密码，或输入这份旧备份原来的密码。")
-        if remember:
-            self.service.secrets.save("common:backup", password)
-            self.service.common_password = password
-        return password
+        # A supplied password is only used to read an existing archive.
+        return supplied or self.service.common_password
 
     def refresh_common_password(self) -> None:
-        password = self.service.common_password
-        if not password:
-            try:
-                password = self.service.secrets.get("common:backup") or ""
-            except UserError:
-                password = ""
         if hasattr(self, "common_password_view"):
-            self.common_password_view.setText(password)
-            self.common_password_view.setEchoMode(QLineEdit.EchoMode.Normal if self.common_password_reveal.isChecked() else QLineEdit.EchoMode.Password)
-            self.common_password_reveal.setEnabled(bool(password))
-            self.common_password_reveal.setText("隐藏" if self.common_password_reveal.isChecked() else "显示")
-        if hasattr(self, "common_password_status"):
-            self.common_password_status.setText("已保存 · 所有新建 .amb 备份共用它" if password else "尚未保存统一口令 · 第一次备份时也可以设置")
+            self.common_password_view.setText(self.service.common_password)
+            self.common_password_view.setEchoMode(QLineEdit.EchoMode.Normal)
         if hasattr(self, "settings_status_update"):
             self.settings_status_update()
-
-    def toggle_common_password_visibility(self, visible: bool) -> None:
-        self.common_password_reveal.setText("隐藏" if visible else "显示")
-        self.common_password_view.setEchoMode(QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
-
-    def set_common_password(self) -> None:
-        supplied = self.password_input(True)
-        if supplied and supplied[0]:
-            try:
-                self.service.secrets.save("common:backup", supplied[0])
-                self.service.common_password = supplied[0]
-                self.refresh_common_password()
-            except UserError as exc:
-                QMessageBox.warning(self, "口令未保存", str(exc))
-
-    def forget_common_password(self) -> None:
-        try:
-            self.service.secrets.remove("common:backup")
-            self.service.common_password = ""
-            self.common_password_reveal.setChecked(False)
-            self.refresh_common_password()
-        except UserError as exc:
-            QMessageBox.warning(self, "口令未移除", str(exc))
-
-    def refresh_git_token_status(self) -> None:
-        if not hasattr(self, "git_token_status"):
-            return
-        secrets = self.service.secrets
-        if secrets.vault and not secrets.unlocked:
-            self.git_token_status.setText("便携口令库已锁定；请先在“电脑维护与配置迁移”中解锁。")
-            return
-        try:
-            saved = bool(secrets.get("git:https-token"))
-        except UserError as exc:
-            self.git_token_status.setText(str(exc))
-            return
-        self.git_token_status.setText("已保存 HTTPS 令牌；输入内容不会显示或写入项目配置。" if saved else
-                                      "尚未设置；SSH 仓库可直接使用本机 SSH 密钥。")
-
-    def set_git_token(self) -> None:
-        token, accepted = QInputDialog.getText(
-            self, "设置 Git HTTPS 令牌", "粘贴 GitHub / GitLab 访问令牌：", QLineEdit.EchoMode.Password
-        )
-        token = token.strip()
-        if not accepted:
-            return
-        if not token or len(token) > 4096 or any(char.isspace() for char in token):
-            QMessageBox.warning(self, "令牌未保存", "令牌不能为空、不能包含空白字符，且长度不能超过 4096。")
-            return
-        try:
-            self.service.secrets.save("git:https-token", token)
-            self.refresh_git_token_status()
-            self.statusBar().showMessage("Git HTTPS 令牌已安全保存")
-        except UserError as exc:
-            QMessageBox.warning(self, "令牌未保存", str(exc))
-        finally:
-            token = ""
-
-    def remove_git_token(self) -> None:
-        try:
-            if not self.service.secrets.get("git:https-token"):
-                QMessageBox.information(self, "没有已保存令牌", "当前没有可移除的 Git HTTPS 令牌。")
-                return
-            self.service.secrets.remove("git:https-token")
-            self.refresh_git_token_status()
-            self.statusBar().showMessage("Git HTTPS 令牌已从凭据库移除")
-        except UserError as exc:
-            QMessageBox.warning(self, "令牌未移除", str(exc))
-
-    def maintenance_tools(self) -> None:
-        dialog = QDialog(self)
-        dialog.setWindowTitle("电脑维护")
-        dialog.resize(600, 340)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("这些操作用于排查问题或迁移登记清单。完整资料恢复请到“备份与换电脑”。"))
-        actions = FlowLayout()
-        for label, action in [("导出登记清单", self.export_config), ("导入登记清单", self.import_config),
-                              ("解锁旧版密码记忆", self.unlock_vault), ("打开管家资料", lambda: self.open_path(self.store.root))]:
-            actions.addWidget(button(label, action))
-        layout.addLayout(actions)
-        dialog.exec()
 
     def perform(self, resource: Resource | None, action: str, archive_source: str = "") -> None:
         if resource is None:
@@ -1060,9 +958,8 @@ class MainWindow(QMainWindow):
             self.submit(resource, resource.name + " · 检查状态", lambda context: self.service.observe(resource, context), observed)
             return
         if action == "backup":
-            supplied = ("", False) if self.service.common_password else self.password_input(True)
-            if supplied:
-                self.submit(resource, resource.name + " · 加密备份", lambda context: self.service.backup(resource, context, self.resolve_password(resource, *supplied)), self.backup_completed)
+            self.submit(resource, resource.name + " · 加密备份",
+                        lambda context: self.service.backup(resource, context), self.backup_completed)
             return
         if action == "verify":
             source = archive_source or QFileDialog.getOpenFileName(self, "选择加密备份", str(self.service.backup_root()), "加密备份 (*.amb)")[0]
@@ -1148,9 +1045,6 @@ class MainWindow(QMainWindow):
                         new_resource.id = uuid4().hex
                         new_resource.name += "（恢复）"
                     self.service.save_resource(new_resource)
-                    if supplied[1]:
-                        self.service.common_password = password
-                        self.refresh_common_password()
                     self.refresh_resources()
                     self.open_safety_resource(new_resource)
                     for page in self.resource_pages:
@@ -1393,6 +1287,5 @@ class MainWindow(QMainWindow):
         self.today_page.stop_updates()
         self.planning_page.stop_updates()
         self.safety_page.stop_updates()
-        self.service.common_password = ""
         self.service.secrets.lock()
         event.accept()

@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 from tests.support import TestDirectory
-from selfManger.application import ApplicationService
+from selfManger.application import ApplicationService, BACKUP_PASSWORD
 from selfManger.domain import Resource, UserError
 from selfManger.agent_skills import discover_skills
 from selfManger.storage import Store
@@ -41,8 +41,8 @@ class RemovedAgentFeaturesTests(unittest.TestCase):
         script.write_text("import os\nfrom pathlib import Path\nPath(os.environ['SELFMANGER_BACKUP_OUTPUT_DIR'], 'file.txt').write_text('fixture')\n", encoding="utf-8")
         resource = Resource("脚本", "script", {"script_path": str(script), "script_arguments": []})
         service = ApplicationService(self.store)
-        result = service.backup(resource, TaskContext(), "test-password")
+        result = service.backup(resource, TaskContext(), BACKUP_PASSWORD)
         target = self.root / "restored"
-        plan = service.plan_restore(resource, TaskContext(), source=result["archive"], target=str(target), password="test-password")
-        service.restore(resource, plan, TaskContext(), "test-password")
+        plan = service.plan_restore(resource, TaskContext(), source=result["archive"], target=str(target), password=BACKUP_PASSWORD)
+        service.restore(resource, plan, TaskContext(), BACKUP_PASSWORD)
         self.assertEqual((target / "file.txt").read_text(encoding="utf-8"), "fixture")

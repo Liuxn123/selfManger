@@ -111,8 +111,7 @@ class NavigationResponsivenessTests(unittest.TestCase):
                 time.sleep(.08)
                 return original(*args, **kwargs)
             return run
-        with patch.object(projects, "project_git_repositories", delayed("git", projects.project_git_repositories)), \
-             patch.object(ProjectDetailReader, "read", delayed("parse", ProjectDetailReader.read)), \
+        with patch.object(ProjectDetailReader, "read", delayed("parse", ProjectDetailReader.read)), \
              patch.object(ProjectWorkspace, "record_project_use", delayed("recent", ProjectWorkspace.record_project_use)):
             window = self.open_window()
             window.navigation.setCurrentRow(window.PROJECT)
@@ -123,11 +122,8 @@ class NavigationResponsivenessTests(unittest.TestCase):
                 window.project_page.update_selection_actions()
             self.assertEqual(len(calls), count)
             self.assertNotIn("git", {name for name, _ in calls})
-            with patch.object(window.project_page, "_inspect_git_status_ready") as ready:
-                window.project_page.inspect_git_status()
-                self.settle()
-                ready.assert_called_once()
-        self.assertEqual({name for name, _ in calls}, {"git", "parse", "recent"})
+            self.assertFalse(hasattr(window.project_page, "git_status_button"))
+        self.assertEqual({name for name, _ in calls}, {"parse", "recent"})
         self.assertTrue(all(thread != main_thread for _, thread in calls), calls)
         self.assertEqual(window.project_page.project_name.text(), self.project["name"])
 

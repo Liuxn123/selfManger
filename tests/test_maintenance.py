@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from selfManger import archives
-from selfManger.application import ApplicationService
+from selfManger.application import ApplicationService, BACKUP_PASSWORD
 from selfManger.domain import Resource, UserError
 from selfManger.maintenance import backup_health, backup_retention_count, is_due
 from selfManger.security import SecretStore
@@ -36,7 +36,7 @@ class MaintenanceTests(unittest.TestCase):
         self.resource = Resource("我的项目", "project", {"path": str(self.source), "automatic_backup": True})
         self.store.save_resource(self.resource)
         self.context = TaskContext()
-        self.password = "fixture-archive-password"
+        self.password = BACKUP_PASSWORD
 
     def test_backup_retention_setting_falls_back_and_clamps(self):
         self.store.set_setting("backup_keep", None)

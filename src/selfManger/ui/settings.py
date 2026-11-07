@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QFrame, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QScrollArea, QSpinBox, QTabBar, QTextEdit, QToolButton, QVBoxLayout, QWidget, QApplication)
+    QLineEdit, QScrollArea, QSpinBox, QTabBar, QTextEdit, QVBoxLayout, QWidget, QApplication)
 
 from .components import nav_icon
 from ..maintenance import backup_retention_count
@@ -30,10 +30,10 @@ def build_settings(window):
     window.settings_tabs.setObjectName("SettingsTabs")
     window.settings_tabs.setExpanding(False)
     window.settings_tabs.setDrawBase(False)
-    for name in ("通用", "资料位置", "备份与安全", "高级维护"):
+    for name in ("通用", "资料位置", "备份与安全"):
         window.settings_tabs.addTab(name)
     layout.addWidget(window.settings_tabs)
-    groups = {0: [], 1: [], 2: [], 3: []}
+    groups = {0: [], 1: [], 2: []}
 
     def card(title_text, hint, icon, group=0):
         frame = QFrame()
@@ -138,71 +138,25 @@ def build_settings(window):
     left_layout.addWidget(backup_card)
 
     password_card, password = card("统一备份密码",
-        "用于管家的加密 .amb 备份，保存在系统凭据库；便携模式保存在已解锁的加密口令库。", "▣", 2)
-    window.common_password_status = QLabel()
-    window.common_password_status.setWordWrap(True)
-    password.addWidget(window.common_password_status)
-    password_view_row = QHBoxLayout()
-    window.common_password_view = QLineEdit()
+        "新建备份统一使用以下固定密码，不可修改。旧备份仍使用创建时的密码。", "▣", 2)
+    window.common_password_view = QLineEdit(window.service.common_password)
     window.common_password_view.setReadOnly(True)
-    window.common_password_view.setPlaceholderText("尚未保存统一备份口令")
-    window.common_password_view.setEchoMode(QLineEdit.EchoMode.Password)
-    password_view_row.addWidget(window.common_password_view, 1)
-    window.common_password_reveal = button("显示", lambda: None)
-    window.common_password_reveal.setCheckable(True)
-    window.common_password_reveal.toggled.connect(window.toggle_common_password_visibility)
-    password_view_row.addWidget(window.common_password_reveal)
-    password.addLayout(password_view_row)
-    password_actions = QHBoxLayout()
-    password_actions.addWidget(button("输入 / 更换密码", window.set_common_password, True))
-    password_actions.addWidget(button("移除已保存口令", window.forget_common_password))
-    password_actions.addStretch(1)
-    password.addLayout(password_actions)
+    window.common_password_view.setEchoMode(QLineEdit.EchoMode.Normal)
+    password.addWidget(window.common_password_view)
     left_layout.addWidget(password_card)
 
-    git_card, git_content = card("Git HTTPS 访问令牌",
-        "用于 GitHub / GitLab 等 HTTPS 仓库的拉取和推送。令牌保存在系统凭据库；便携模式保存在加密口令库。SSH 仓库继续使用本机 SSH 密钥或 ssh-agent。", "▣", 3)
-    window.git_token_status = QLabel()
-    window.git_token_status.setWordWrap(True)
-    window.git_token_status.setObjectName("Subtitle")
-    git_content.addWidget(window.git_token_status)
-    git_actions = QHBoxLayout()
-    git_actions.addWidget(button("设置 / 更换令牌", window.set_git_token, True))
-    git_actions.addWidget(button("移除已保存令牌", window.remove_git_token))
-    git_actions.addStretch(1)
-    git_content.addLayout(git_actions)
-    left_layout.addWidget(git_card)
-
-    options_card, options = card("自动备份与维护",
-        "调整自动备份版本数量，或导入、导出本机配置。", "⚙", 3)
-    window.settings_advanced_toggle = QToolButton()
-    window.settings_advanced_toggle.setText("自动备份最多保留")
-    window.settings_advanced_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-    window.settings_advanced_toggle.setCheckable(True)
-    window.settings_advanced_toggle.setArrowType(Qt.ArrowType.RightArrow)
-    options.addWidget(window.settings_advanced_toggle, alignment=Qt.AlignmentFlag.AlignLeft)
-    window.settings_advanced = QWidget()
-    advanced = QVBoxLayout(window.settings_advanced)
-    advanced.setContentsMargins(8, 0, 8, 4)
-    advanced.setSpacing(8)
+    options_card, options = card("自动备份保留数量",
+        "自动备份成功后，按此数量保留每个资源的旧版本。", "⚙", 2)
     form = QFormLayout()
     window.backup_keep = QSpinBox()
     window.backup_keep.setRange(1, 100)
     window.backup_keep.setValue(backup_retention_count(window.store))
     window.backup_keep.setSuffix(" 份")
     form.addRow("每个资源", window.backup_keep)
-    advanced.addLayout(form)
-    advanced.addWidget(button("保存保留数量", window.save_backup_retention), alignment=Qt.AlignmentFlag.AlignLeft)
-    automatic = QLabel("仅在自动备份成功后按规则清理旧版本；在“数据安全”的对应登记中开启自动备份。")
-    automatic.setWordWrap(True)
-    automatic.setObjectName("Subtitle")
-    advanced.addWidget(automatic)
-    options.addWidget(window.settings_advanced)
-    window.settings_advanced.hide()
-    window.settings_advanced_toggle.toggled.connect(window.toggle_settings_advanced)
-    options.addWidget(button("电脑维护与配置迁移…", window.maintenance_tools), alignment=Qt.AlignmentFlag.AlignLeft)
+    options.addLayout(form)
+    options.addWidget(button("保存保留数量", window.save_backup_retention), alignment=Qt.AlignmentFlag.AlignLeft)
     left_layout.addWidget(options_card)
-    status_card, status = card("当前状态", "查看已保存的位置与备份口令状态。", "✓")
+    status_card, status = card("当前状态", "查看已保存的资料与备份位置。", "✓")
     window.settings_mode_status = QLabel()
     window.settings_data_status = QLabel()
     window.settings_backup_status = QLabel()
@@ -250,14 +204,12 @@ def build_settings(window):
             "请输入备份目录。" if not draft else "当前使用已保存的备份目录。")
         for field in (window.workbench_location, window.backup_path):
             field.setToolTip(field.text())
-        has_password = bool(window.service.common_password)
-        window.settings_password_status.setText("备份口令\n" + ("已保存" if has_password else "尚未保存；首次备份时可设置"))
+        window.settings_password_status.setText("备份口令\n固定口令；可在备份与安全中查看")
 
     window.settings_status_update = update_status
     window.workbench_location.textChanged.connect(update_status)
     window.backup_path.textChanged.connect(update_status)
     window.backup_location.setText(str(window.service.backup_root()))
     window.refresh_common_password()
-    window.refresh_git_token_status()
     update_status()
     window.stack.addWidget(page)

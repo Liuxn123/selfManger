@@ -57,7 +57,7 @@ class ManagementUITests(unittest.TestCase):
     def test_simplified_settings_change_destination_without_moving_existing_backup(self):
         self.window.navigation.setCurrentRow(self.window.SETTINGS)
         wait_for_idle(self.app, self.window)
-        self.assertFalse(self.window.settings_advanced.isVisible())
+        self.assertFalse(hasattr(self.window, "settings_advanced"))
         self.assertFalse(self.window.backup_keep.isVisible())
         old_root = self.window.service.backup_root()
         old_root.mkdir(parents=True, exist_ok=True)
@@ -70,7 +70,6 @@ class ManagementUITests(unittest.TestCase):
         self.assertEqual(self.window.service.backup_root().resolve(), destination.resolve())
         self.assertEqual((old_root / "existing.amb").read_bytes(), b"fixture-existing-backup")
         self.assertIn(str(destination.resolve()), self.window.backup_location.toPlainText())
-        self.window.settings_tabs.setCurrentIndex(3)
-        self.window.settings_advanced_toggle.setChecked(True)
+        self.window.settings_tabs.setCurrentIndex(2)
         self.app.processEvents()
         self.assertTrue(self.window.backup_keep.isVisible())

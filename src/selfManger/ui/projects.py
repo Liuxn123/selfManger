@@ -26,8 +26,7 @@ from ..project_prompts import project_prompt
 from ..obsidian import project_uri
 from ..project_details import ProjectDetailReader
 from ..project_read_models import milestone_rows, milestone_snapshot
-from ..project_git import (project_git_repositories, read_project_git_status, run_project_git_action,
-                           validate_project_repository_url)
+from ..project_git import validate_project_repository_url
 from .components import FlowLayout, nav_icon
 from .tasks import ReadWorker
 from .project_initialization import ProjectInitializationPanel
@@ -36,7 +35,6 @@ from .project_widgets import (ProjectCardDelegate, ProjectMetric, ProjectMetrics
     ProjectOverview)
 from .task_dialog import UnifiedTaskDialog
 from .plan_module_widgets import ProjectTaskStatusDialog
-from .project_git_dialog import ProjectGitStatusDialog
 from .presentation import markdown_preserving_linebreaks
 
 
@@ -481,8 +479,6 @@ class ProjectPage(QWidget):
         self.project_details = {}
         self.closed = False
         self.milestones_document_exists = False
-        self.git_worker = None
-        self.git_repositories = None
         self.setObjectName("ProjectPage")
         self._build_project_sidebar()
         self._build_project_detail()
@@ -566,8 +562,6 @@ class ProjectPage(QWidget):
         self.myself_status.hide()
         self.open_project_button = QPushButton("打开项目文件夹")
         self.open_project_button.clicked.connect(self.open_project)
-        self.git_status_button = QPushButton("Git 状态")
-        self.git_status_button.clicked.connect(self.inspect_git_status)
         self.archive_button = QPushButton("归档项目")
         self.archive_button.clicked.connect(self.move_project)
 
@@ -685,7 +679,7 @@ class ProjectPage(QWidget):
         self.project_meta.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         hero_layout.addWidget(self.project_meta)
         hero_actions = FlowLayout()
-        for action in (self.open_project_button, self.git_status_button, self.obsidian_button,
+        for action in (self.open_project_button, self.obsidian_button,
                        self.archive_button, self.delete_project_button):
             hero_actions.addWidget(action)
         hero_layout.addLayout(hero_actions)
@@ -1763,12 +1757,6 @@ class ProjectPage(QWidget):
         self.create_milestones_button.setEnabled(enabled and not archived and not self.milestones_document_exists)
         self.edit_milestones_button.setEnabled(enabled and self.milestones_document_exists)
         self.open_project_button.setEnabled(enabled)
-        has_repository = self.git_repositories is None or bool(self.git_repositories)
-        self.git_status_button.setText("Git 状态" if has_repository else "初始化 Git")
-        self.git_status_button.setEnabled(bool(item and not self.git_worker))
-        self.git_status_button.setToolTip(
-            "查看状态并管理暂存、提交、拉取和推送" if has_repository else "在项目目录初始化 Git 仓库"
-        )
         self.archive_button.setEnabled(enabled and state_valid)
         self.archive_button.setText("重新启用" if archived else "归档项目")
         self.archive_button.setToolTip(
@@ -1793,7 +1781,6 @@ class ProjectPage(QWidget):
                 running[0].context.cancel.set()
             self.project_detail_task_id = ""
         item = self.selected()
-        self.git_repositories = None
         cache_key = (str(self.root().resolve()), item["id"]) if item and self.root() else None
         cached_report = copy.deepcopy(self.project_detail_cache.get(cache_key)) if cache_key else None
         if cache_key and cached_report is not None:
@@ -1979,8 +1966,6 @@ class ProjectPage(QWidget):
             running = self.window.jobs.get(self.project_detail_task_id)
             if running:
                 running[0].context.cancel.set()
-        if self.git_worker:
-            self.git_worker.cancel.set()
 
     def populate_notes(self, notes, error=""):
         selected = self.notes_list.currentItem()
@@ -2184,148 +2169,6 @@ class ProjectPage(QWidget):
         item = self.selected()
         if item:
             self.window.open_path(Path(item["directory"]))
-
-    def inspect_git_status(self):
-        item = self.selected()
-        if not item or self.git_worker:
-            return
-        version = self.document_version
-        worker = ReadWorker(lambda cancel: project_git_repositories(item["directory"]))
-        self.git_worker = worker
-        self.git_status_button.setEnabled(False)
-        self.git_status_button.setText("读取中…")
-        def discovered(repositories):
-            self.git_worker = None
-            if self.closed:
-                return
-            if version != self.document_version:
-                self.update_selection_actions()
-                return
-            if repositories is None:
-                self.update_selection_actions()
-                QMessageBox.warning(self, "Git 状态", "项目目录暂时无法读取，请刷新重试。")
-                return
-            self.git_repositories = repositories
-            self.update_selection_actions()
-            self._inspect_git_status_ready(item, repositories)
-        worker.signals.finished.connect(discovered)
-        self.window.pool.start(worker)
-
-    def _inspect_git_status_ready(self, item, repositories):
-        project_info = item.get("project_info", {})
-        if not isinstance(project_info, dict):
-            project_info = {}
-        registered_repository = project_info.get("repository", "")
-        if not repositories:
-            if QMessageBox.question(
-                self, "初始化 Git", f"要在项目目录初始化 Git 仓库吗？\n\n{item['directory']}\n\n初始化不会自动暂存或提交文件。"
-            ) != QMessageBox.StandardButton.Yes:
-                return
-            self.run_git_action("init", Path(item["directory"]), None, "", registered_repository)
-            return
-        repository = repositories[0]
-        if len(repositories) > 1:
-            choices = [path.relative_to(Path(item["directory"]).resolve()).as_posix() or "." for path in repositories]
-            selected, accepted = QInputDialog.getItem(self, "选择 Git 仓库", "请选择要查看的仓库：", choices, 0, False)
-            if not accepted:
-                return
-            repository = repositories[choices.index(selected)]
-        worker = ReadWorker(lambda cancel: read_project_git_status(repository, cancel, registered_repository))
-        self.git_worker = worker
-        self.git_status_button.setEnabled(False)
-        self.git_status_button.setText("读取中…")
-
-        def finished(report):
-            self.git_worker = None
-            if self.closed:
-                return
-            self.git_status_button.setText("Git 状态")
-            self.update_selection_actions()
-            if report is None:
-                QMessageBox.warning(self, item["name"] + " · Git 状态",
-                                    "没有收到 Git 状态读取结果，请重试或检查项目目录和 Git 安装。")
-                return
-            if report["ok"]:
-                repo_name = repository.relative_to(Path(item["directory"]).resolve()).as_posix()
-                title = item["name"] if repo_name == "." else item["name"] + " · " + repo_name
-                dialog = ProjectGitStatusDialog(
-                    self, title, repository, report,
-                    lambda action, message="", path="": self.run_git_action(action, repository, dialog, message,
-                                                                                registered_repository, path),
-                )
-                dialog.exec()
-            else:
-                QMessageBox.warning(self, item["name"] + " · Git 状态", report["text"])
-
-        worker.signals.finished.connect(finished)
-        self.window.pool.start(worker)
-
-    def run_git_action(self, action, repository, dialog, commit_message, registered_repository="", file_path=""):
-        if self.git_worker:
-            return
-        item = self.selected()
-        if not item:
-            return
-        token = ""
-        if action in {"fetch", "pull", "push"}:
-            try:
-                token = self.window.service.secrets.get("git:https-token") or ""
-            except UserError as exc:
-                QMessageBox.warning(self, "Git 凭据不可用", str(exc))
-                return
-        def operation(cancel):
-            if action == "refresh":
-                status = read_project_git_status(repository, cancel, registered_repository)
-                return {"ok": bool(status and status.get("ok")), "message": "状态已刷新", "status": status}
-            return run_project_git_action(repository, action, cancel, commit_message, token, registered_repository,
-                                          file_path)
-
-        worker = ReadWorker(operation)
-        self.git_worker = worker
-        self.git_status_button.setEnabled(False)
-        if dialog:
-            dialog.set_busy(True)
-        else:
-            self.git_status_button.setText("Git 操作中…")
-
-        def finished(report):
-            self.git_worker = None
-            if self.closed:
-                return
-            self.update_selection_actions()
-            if report is None:
-                if dialog and dialog.isVisible():
-                    dialog.set_busy(False, "Git 操作没有返回结果，请刷新状态后检查仓库。")
-                else:
-                    QMessageBox.warning(self, "Git 操作", "操作没有返回结果，请刷新状态后检查仓库。")
-                return
-            if not report.get("ok"):
-                if dialog and dialog.isVisible():
-                    dialog.set_busy(False, report.get("message", "Git 操作未完成。"))
-                else:
-                    QMessageBox.warning(self, "Git 操作未完成", report.get("message", "请检查 Git 安装、网络和仓库配置。"))
-                return
-            current = report.get("status")
-            if dialog and dialog.isVisible():
-                dialog.set_busy(False, report.get("message", "操作完成。"))
-                if current and current.get("ok"):
-                    if action == "commit":
-                        dialog.commit_input.clear()
-                    dialog.set_report(current, report.get("message", "操作完成。"))
-            elif current and current.get("ok"):
-                repo_name = repository.relative_to(Path(item["directory"]).resolve()).as_posix()
-                title = item["name"] if repo_name == "." else item["name"] + " · " + repo_name
-                new_dialog = ProjectGitStatusDialog(
-                    self, title, repository, current,
-                    lambda next_action, message="", path="": self.run_git_action(next_action, repository, new_dialog,
-                                                                                    message, registered_repository, path),
-                )
-                new_dialog.exec()
-            else:
-                QMessageBox.information(self, "Git 操作已完成", report.get("message", "操作完成。"))
-
-        worker.signals.finished.connect(finished)
-        self.window.pool.start(worker)
 
     def move_project(self):
         item = self.selected()

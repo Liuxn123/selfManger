@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tests.support import TestDirectory, create_legacy_knowledge_schema
 from selfManger import archives
-from selfManger.application import ApplicationService
+from selfManger.application import ApplicationService, BACKUP_PASSWORD
 from selfManger.combined_backup import capture
 from selfManger.domain import UserError, Resource
 from selfManger.application import OVERALL_BACKUP_ID
@@ -43,7 +43,7 @@ class CombinedBackupTests(unittest.TestCase):
         self.service = ApplicationService(self.store)
 
     def test_encrypted_backup_restore_and_corruption_rejection(self):
-        password = "test-password"
+        password = BACKUP_PASSWORD
         note = self.root / "knowledge-note.md"
         note.write_text("# Synthetic knowledge", encoding="utf-8")
         external = self.root.parent / "external-knowledge.txt"
@@ -216,11 +216,11 @@ class CombinedBackupTests(unittest.TestCase):
         self.assertEqual(len(self.service.work_summaries()), 1)
         self.service.append_work_summary("Synthetic SQLite work note")
 
-        archive = Path(self.service.backup_overall(self.root / "backups", "fixture-password", TaskContext())["archive"])
+        archive = Path(self.service.backup_overall(self.root / "backups", BACKUP_PASSWORD, TaskContext())["archive"])
         restored_root = self.root / "recovered-files"
         plan = self.service.plan_restore(self.service.overall_resource(), TaskContext(), source=str(archive),
-                                         target=str(restored_root), password="fixture-password")
-        self.service.restore(self.service.overall_resource(), plan, TaskContext(), "fixture-password")
+                                         target=str(restored_root), password=BACKUP_PASSWORD)
+        self.service.restore(self.service.overall_resource(), plan, TaskContext(), BACKUP_PASSWORD)
         original_database_hash = archives.path_token(restored_root / "manager.sqlite3.recovered")
         new_vault = self.root / "new-vault"
         new_vault.mkdir()
@@ -292,11 +292,11 @@ class CombinedBackupTests(unittest.TestCase):
     def test_prepared_restore_rejects_changed_extracted_file_without_output(self):
         from selfManger.restore_migration import prepare_overall_restore
 
-        archive = Path(self.service.backup_overall(self.root / "backups", "fixture-password", TaskContext())["archive"])
+        archive = Path(self.service.backup_overall(self.root / "backups", BACKUP_PASSWORD, TaskContext())["archive"])
         restored_root = self.root / "changed-recovery"
         plan = self.service.plan_restore(self.service.overall_resource(), TaskContext(), source=str(archive),
-                                         target=str(restored_root), password="fixture-password")
-        self.service.restore(self.service.overall_resource(), plan, TaskContext(), "fixture-password")
+                                         target=str(restored_root), password=BACKUP_PASSWORD)
+        self.service.restore(self.service.overall_resource(), plan, TaskContext(), BACKUP_PASSWORD)
         (restored_root / "markdown/personal/今日.md").write_text("altered", encoding="utf-8")
         destination = self.root / "must-not-exist"
         with self.assertRaisesRegex(UserError, "与清单不一致"):
@@ -307,11 +307,11 @@ class CombinedBackupTests(unittest.TestCase):
     def test_prepared_restore_cleanup_failure_reports_residual_staging_path(self):
         from selfManger import restore_migration
 
-        archive = Path(self.service.backup_overall(self.root / "backups", "fixture-password", TaskContext())["archive"])
+        archive = Path(self.service.backup_overall(self.root / "backups", BACKUP_PASSWORD, TaskContext())["archive"])
         restored_root = self.root / "cleanup-failure-recovery"
         plan = self.service.plan_restore(self.service.overall_resource(), TaskContext(), source=str(archive),
-                                         target=str(restored_root), password="fixture-password")
-        self.service.restore(self.service.overall_resource(), plan, TaskContext(), "fixture-password")
+                                         target=str(restored_root), password=BACKUP_PASSWORD)
+        self.service.restore(self.service.overall_resource(), plan, TaskContext(), BACKUP_PASSWORD)
         destination = self.root / "prepared-cleanup-failure"
         original = UserError("synthetic database transform failure")
         with patch.object(restore_migration, "_transform_database", side_effect=original), \
@@ -440,11 +440,11 @@ class CombinedBackupTests(unittest.TestCase):
         for schema_version in (3, 5):
             with self.subTest(schema_version=schema_version):
                 archive = Path(self.service.backup_overall(
-                    self.root / "backups", "fixture-password", TaskContext())["archive"])
+                    self.root / "backups", BACKUP_PASSWORD, TaskContext())["archive"])
                 restored_root = self.root / f"legacy-recovery-v{schema_version}"
                 plan = self.service.plan_restore(self.service.overall_resource(), TaskContext(), source=str(archive),
-                                                 target=str(restored_root), password="fixture-password")
-                self.service.restore(self.service.overall_resource(), plan, TaskContext(), "fixture-password")
+                                                 target=str(restored_root), password=BACKUP_PASSWORD)
+                self.service.restore(self.service.overall_resource(), plan, TaskContext(), BACKUP_PASSWORD)
                 recovered = restored_root / "manager.sqlite3.recovered"
                 manifest_path = restored_root / "overall-manifest.json"
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

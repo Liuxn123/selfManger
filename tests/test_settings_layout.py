@@ -83,16 +83,31 @@ class SettingsLayoutTests(unittest.TestCase):
             window.jobs.clear()
         self.assertEqual(window.service.backup_root(), old_root)
 
-    def test_theme_persists_and_password_remains_masked(self):
+    def test_theme_persists_and_password_is_fixed_read_only(self):
         window = self.open_settings()
         index = window.appearance_mode.findData("dark")
         with patch.object(window.service, "set_appearance", wraps=window.service.set_appearance) as save_theme:
             window.appearance_mode.setCurrentIndex(index)
             save_theme.assert_called_once_with("dark")
         self.assertEqual(window.store.setting("appearance"), "dark")
-        self.assertEqual(window.common_password_view.echoMode(), QLineEdit.EchoMode.Password)
+        self.assertEqual(window.common_password_view.echoMode(), QLineEdit.EchoMode.Normal)
         window.settings_tabs.setCurrentIndex(2)
-        self.assertFalse(window.common_password_reveal.isChecked())
+        self.assertTrue(window.common_password_view.isReadOnly())
+        self.assertEqual(window.common_password_view.text(), "selfManger")
+        self.assertFalse(hasattr(window, "common_password_reveal"))
+        self.assertEqual(window.settings_tabs.count(), 3)
+        self.assertFalse(hasattr(window, "git_token_status"))
+        texts = {button.text() for button in window.settings_page.findChildren(QPushButton)}
+        self.assertFalse(texts & {"输入 / 更换密码", "移除已保存口令", "电脑维护与配置迁移…", "设置 / 更换令牌"})
+
+    def test_new_backup_does_not_prompt_for_a_password(self):
+        window = self.open_settings()
+        resource = window.service.manager_resource()
+        with patch.object(window, "password_input", side_effect=AssertionError("unexpected prompt")), \
+             patch.object(window, "submit") as submit, patch.object(window.service, "backup") as backup:
+            window.perform(resource, "backup")
+            submit.call_args.args[2](None)
+            backup.assert_called_once_with(resource, None)
 
     @visual
     def test_all_groups_render_at_two_sizes_and_two_themes(self):
@@ -104,7 +119,7 @@ class SettingsLayoutTests(unittest.TestCase):
             apply_theme(self.app, theme)
             for width, height in ((1440, 960), (960, 720)):
                 window.resize(width, height)
-                for group in range(4):
+                for group in range(window.settings_tabs.count()):
                     window.settings_tabs.setCurrentIndex(group)
                     timer.run("processEvents", self.app.processEvents)
                     self.assertEqual(window.settings_scroll.horizontalScrollBar().maximum(), 0)

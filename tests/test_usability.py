@@ -15,6 +15,7 @@ from PySide6.QtCore import QTimer
 
 from tests import test_ui_optimization as fixture
 from selfManger import archives
+from selfManger.application import BACKUP_PASSWORD
 from selfManger.domain import UserError
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
@@ -151,9 +152,9 @@ class UsabilityTests(unittest.TestCase):
         window.store.set_setting("test_marker", "可恢复")
         (window.store.root / "unrelated-secret.txt").write_text("不要入包", encoding="utf-8")
         context = TaskContext()
-        report = window.service.backup(window.service.manager_resource(), context, "test-only-password")
+        report = window.service.backup(window.service.manager_resource(), context, BACKUP_PASSWORD)
         self.assertTrue(Path(report["archive"]).is_relative_to(window.service.backup_root()))
-        with archives.open_archive(Path(report["archive"]), "test-only-password", context) as archive:
+        with archives.open_archive(Path(report["archive"]), BACKUP_PASSWORD, context) as archive:
             manifest = archives.verify_open(archive, context)
             self.assertIn("files/manager.sqlite3", archive.namelist())
             self.assertNotIn("files/unrelated-secret.txt", archive.namelist())
