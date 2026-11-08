@@ -16,6 +16,7 @@ from ..runtime import TaskContext
 from ..workbench import work_root, markdown_uri, project_context
 from .tasks import ReadWorker
 from .today_widgets import Section, TodayList, FocusCard, WeekRhythm, ROW_DATA, label
+from .today_order_list import TodayOrderList
 
 
 def control(text, action, primary=False):
@@ -217,10 +218,13 @@ class TodayPage(MarkdownPage):
             block_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             heading = label(title, "TodayGroupTitle")
             heading.setProperty("tone", tone)
-            listing = TodayList("task")
+            listing = TodayOrderList() if key != "done" else TodayList("task")
+            if key != "done":
+                listing.actionMoved.connect(self.reorder_action)
             listing.itemChanged.connect(self.toggle_task)
             listing.itemDoubleClicked.connect(self.open_task_item)
-            listing.setToolTip("勾选完成行动；周期计划只记录所选日打卡。双击编辑对应行动。")
+            listing.setToolTip("拖动左侧六点手柄调整顺序并自动保存；勾选完成，双击编辑。周期顺序与周期计划同步。"
+                               if key != "done" else "勾选恢复未完成；双击编辑行动。")
             block_layout.addWidget(heading)
             block_layout.addWidget(listing)
             self.task_card.body.addWidget(block)
@@ -554,6 +558,7 @@ class TodayPage(MarkdownPage):
         listing.blockSignals(True)
         listing.clear()
         for row in rows:
+            row = {**row, "reorderable": bool(getattr(listing, "reordering_enabled", False))}
             title = row.get("title", row.get("text", ""))
             item = QListWidgetItem(title)
             item.setData(Qt.ItemDataRole.UserRole, ("planned", row["planned_task_id"]))
@@ -690,6 +695,19 @@ class TodayPage(MarkdownPage):
         self.window.submit(None, "更新今日任务", operation, saved, persist_result=False)
         # A second click waits for the first save, so it cannot overwrite another checkbox.
         self.set_lists_enabled(False)
+        QTimer.singleShot(400, self.enable_tasks)
+
+    def reorder_action(self, source, target, after):
+        day = self.day
+        self.task_save_refreshed = False
+        self.set_lists_enabled(False)
+        def saved(_):
+            self.task_save_refreshed = True
+            self.refresh()
+            self.window.planning_page.refresh()
+        self.window.submit(None, "调整今日行动顺序",
+            lambda context: ActionCenter(self.window.store).reorder_today(source, target, day, after),
+            saved, persist_result=False)
         QTimer.singleShot(400, self.enable_tasks)
 
     def set_lists_enabled(self, enabled):

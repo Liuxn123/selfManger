@@ -216,6 +216,13 @@ class TodayDelegate(QStyledItemDelegate):
             details = task_details(data["text"])
             checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value
             x = rect.x() + 6
+            if self.kind == "task" and data.get("reorderable"):
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(ui_color("#7e8ba3"))
+                for offset_x in (0, 6):
+                    for offset_y in (-7, -1, 5):
+                        painter.drawEllipse(x + offset_x, rect.center().y() + offset_y, 3, 3)
+                x += 20
             if self.kind == "task":
                 box = QRect(x, rect.center().y() - 8, 16, 16)
                 painter.setPen(QPen(ui_color("accent" if checked else "border_strong"), 1))
@@ -278,7 +285,8 @@ class TodayDelegate(QStyledItemDelegate):
 
     def editorEvent(self, event, model, option, index):
         if self.kind == "task" and index.flags() & Qt.ItemFlag.ItemIsUserCheckable:
-            mouse = event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton and QRect(option.rect.x() + 4, option.rect.center().y() - 11, 22, 22).contains(event.position().toPoint())
+            offset = 20 if (index.data(ROW_DATA) or {}).get("reorderable") else 0
+            mouse = event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton and QRect(option.rect.x() + 4 + offset, option.rect.center().y() - 11, 22, 22).contains(event.position().toPoint())
             keyboard = event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Space
             if mouse or keyboard:
                 state = Qt.CheckState.Unchecked if index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value else Qt.CheckState.Checked

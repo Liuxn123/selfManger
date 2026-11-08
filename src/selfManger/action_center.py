@@ -390,12 +390,47 @@ class ActionCenter:
                     continue
                 result.append(self._action_row(task, rule, target, done, day, plan))
         result.sort(key=self._action_sort_key)
+        if view == "today":
+            saved = self.store.setting("daily_action_order", [])
+            order = {identity: index for index, identity in enumerate(saved)}
+            pending = iter(sorted((row for row in result if not row["done"]),
+                                  key=lambda row: order.get(row["id"], len(order))))
+            result = [next(pending) if not row["done"] else row for row in result]
         if view == "today" and any(row["repeat"] and not row["done"] for row in result):
             order = {identity: index for index, identity in enumerate(self.recurring_order())}
             recurring = iter(sorted((row for row in result if row["repeat"] and not row["done"]),
                                     key=lambda row: order.get(row["id"], len(order))))
             result = [next(recurring) if row["repeat"] and not row["done"] else row for row in result]
         return result
+
+    @atomic_action
+    def reorder_today(self, source: str, target: str, day: date, after: bool = False) -> list[str]:
+        """Move pending actions without changing their dates or check-in state."""
+        rows = self.actions("today", day=day)
+        by_id = {row["id"]: row for row in rows}
+        if (source not in by_id or target not in by_id or by_id[source]["done"] or by_id[target]["done"]
+                or by_id[source]["overdue"] != by_id[target]["overdue"]):
+            raise UserError("行动已变化，请刷新后在同一未完成分组内调整顺序。")
+        if source == target:
+            return [row["id"] for row in rows]
+        visible = [row["id"] for row in rows
+                   if not row["done"] and row["overdue"] == by_id[source]["overdue"]]
+        visible.remove(source)
+        visible.insert(visible.index(target) + int(after), source)
+        valid = {task["id"] for task in self.store.planned_tasks() if is_personal_action(task)}
+        saved = self.store.setting("daily_action_order", [])
+        # Seed from the displayed order; retain hidden days and completed actions.
+        order = list(dict.fromkeys(identity for identity in [*saved, *by_id] if identity in valid))
+        members = set(visible)
+        replacement = iter(visible)
+        order = [next(replacement) if identity in members else identity for identity in order]
+        self.store.set_setting("daily_action_order", order)
+        recurring = [identity for identity in visible if by_id[identity]["repeat"]]
+        members = set(recurring)
+        replacement = iter(recurring)
+        series = [next(replacement) if identity in members else identity for identity in self.recurring_order()]
+        self.store.set_setting("recurring_order", series)
+        return visible
 
     def recurring_order(self) -> list[str]:
         """Return series order, keeping new series after the saved series."""
