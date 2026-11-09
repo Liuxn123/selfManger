@@ -610,7 +610,7 @@ class ProjectPage(QWidget):
         hero_heading = QHBoxLayout()
         self.project_icon = QLabel()
         self.project_icon.setObjectName("ProjectIcon")
-        self.project_icon.setPixmap(nav_icon(3, "#3979ff").pixmap(26, 26))
+        self.project_icon.setPixmap(nav_icon(3, "#ffffff").pixmap(26, 26))
         self.project_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.project_icon.setFixedSize(40, 40)
         hero_heading.addWidget(self.project_icon)

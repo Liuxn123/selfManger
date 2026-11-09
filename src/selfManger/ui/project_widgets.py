@@ -33,9 +33,10 @@ class ProjectCardDelegate(TodayDelegate):
             painter.setBrush(ui_color("accent"))
             painter.drawRoundedRect(QRect(rect.x(), rect.y()+12, 3, rect.height()-24), 1, 1)
         tile = QRect(rect.x()+12, rect.y()+15, 30, 30)
-        painter.setBrush(ui_color("soft"))
-        painter.drawRoundedRect(tile, 6, 6)
-        painter.drawPixmap(tile.x()+7, tile.y()+7, nav_icon(3, tokens()["muted"]).pixmap(16, 16))
+        color = COLORS[data.get("position", 0) % len(COLORS)]
+        painter.setBrush(ui_color(color))
+        painter.drawRoundedRect(tile, 7, 7)
+        painter.drawPixmap(tile.x()+7, tile.y()+7, nav_icon(3, "#ffffff").pixmap(16, 16))
         x, width = tile.right()+10, rect.width()-64
         t = tokens()
         self.text(painter, QRect(x, rect.y()+10, width-37, 22), data.get("name", ""), t["text"], True, 13)
@@ -271,9 +272,11 @@ class ProjectOverview(QWidget):
         layout.setSpacing(8)
         heading = QHBoxLayout()
         glyph = QLabel()
-        glyph.setPixmap(nav_icon(icon, "#2879f6").pixmap(17, 17))
-        glyph.hide()
-        glyph.setParent(frame)
+        tone = {"项目说明": "accent", "任务进展": "accent", "项目属性": "purple",
+                "里程碑": "success", "AI 规划任务": "purple", "手动编写任务": "success",
+                "项目资料": "warning", "最近动态": "accent"}.get(title, "accent")
+        glyph.setPixmap(nav_icon(icon, tokens()[tone]).pixmap(16, 16))
+        heading.addWidget(glyph)
         heading.addWidget(title_widget or label(title, "TodaySectionTitle"), 1)
         if action:
             button = link(action, callback)
@@ -328,12 +331,20 @@ class ProjectOverview(QWidget):
         self.brief_body.addWidget(brief)
         self.clear(self.summary_body)
         counts = QHBoxLayout()
-        for title, value in (("已完成", checklist['done']), ("进行中", checklist['in_progress']),
-                             ("待处理", checklist['total']-checklist['done']-checklist['in_progress'])):
-            block = QVBoxLayout()
-            block.addWidget(label(str(value), "ProjectOverviewValue"))
+        for title, value, tone in (("已完成", checklist['done'], "success"),
+                                   ("进行中", checklist['in_progress'], "accent"),
+                                   ("待处理", checklist['total']-checklist['done']-checklist['in_progress'], "warning")):
+            tile = QFrame()
+            tile.setObjectName("ProjectStatusTile")
+            tile.setProperty("tone", tone)
+            block = QVBoxLayout(tile)
+            block.setContentsMargins(12, 9, 12, 9)
+            block.setSpacing(3)
+            number = label(str(value), "ProjectOverviewValue")
+            number.setProperty("tone", tone)
+            block.addWidget(number)
             block.addWidget(label(title, "TodayMuted"))
-            counts.addLayout(block, 1)
+            counts.addWidget(tile, 1)
         self.summary_body.addLayout(counts)
         progress = QProgressBar()
         progress.setObjectName("ProjectProgress")
@@ -349,7 +360,11 @@ class ProjectOverview(QWidget):
                                ("计划日期", project_info.get("end_date") or "未设置")):
             line = QHBoxLayout()
             line.addWidget(label(caption, "TodayMuted"), 1)
-            line.addWidget(label(value, "ProjectPropertyValue"), 2)
+            property_value = label(value, "ProjectPropertyValue")
+            if caption == "状态":
+                property_value.setObjectName("ProjectLifecycleBadge")
+                property_value.setProperty("state", project.get("state", "unknown"))
+            line.addWidget(property_value, 2)
             self.properties_body.addLayout(line)
         milestone_items = milestones or []
         milestone_stats = milestone_snapshot(milestone_items)
@@ -421,7 +436,7 @@ class ProjectOverview(QWidget):
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(0, 7, 0, 7)
             badge = QLabel()
-            badge.setPixmap(nav_icon(10, tokens()["muted"]).pixmap(22, 22))
+            badge.setPixmap(nav_icon(10, tokens()["accent"]).pixmap(22, 22))
             row_layout.addWidget(badge)
             content = QVBoxLayout()
             content.setSpacing(2)

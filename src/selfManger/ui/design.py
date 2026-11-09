@@ -507,12 +507,13 @@ QWidget#ProjectOverview QProgressBar#ProjectProgress::chunk { background: @accen
 QWidget#ProjectPage QFrame#ProjectHero QPushButton { min-height: 20px; padding: 5px 10px; font-size: 12px; }
 QWidget#ProjectPage QFrame#ProjectHero QToolButton { min-height: 20px; padding: 5px 10px; font-size: 12px; }
 QLabel#ProjectName { font-size: 23px; }
-QLabel#ProjectIcon { background: @accent_soft@; border-radius: 9px; }
+QWidget#ProjectPage QLabel#ProjectIcon { background: @accent@; border-radius: 9px; }
 QFrame#ProjectSidebar { border: none; border-radius: 0px; }
 
 QWidget#ProjectOverview { background: @surface@; }
 QWidget#ProjectOverview QWidget { background: transparent; }
-QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="ai"], QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="manual"] { color: @text@; }
+QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="ai"] { color: @purple@; }
+QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="manual"] { color: @success@; }
 QWidget#ProjectOverview QFrame#ProjectOverviewCard:hover { border-color: @border@; }
 QWidget#ProjectPage QFrame#ProjectHero QPushButton { background: transparent; border-color: @border@; color: @secondary@; }
 QWidget#ProjectPage QFrame#ProjectHero QPushButton:hover { background: @soft@; border-color: @border_strong@; }
@@ -520,4 +521,15 @@ QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar { background: @surface@; }
 QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink, QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink { background: transparent; border: none; color: @muted@; padding-left: 0px; padding-right: 16px; }
 QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink:hover, QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink:hover { color: @accent@; }
 QWidget#ProjectOverview QLabel#ProjectBriefText { font-size: 13px; color: @secondary@; }
+
+QWidget#ProjectOverview QFrame#ProjectStatusTile { border: none; border-radius: 8px; }
+QWidget#ProjectOverview QFrame#ProjectStatusTile[tone="success"] { background: @success_soft@; }
+QWidget#ProjectOverview QFrame#ProjectStatusTile[tone="accent"] { background: @accent_soft@; }
+QWidget#ProjectOverview QFrame#ProjectStatusTile[tone="warning"] { background: @warning_soft@; }
+QWidget#ProjectOverview QLabel#ProjectOverviewValue[tone="success"] { color: @success@; }
+QWidget#ProjectOverview QLabel#ProjectOverviewValue[tone="accent"] { color: @accent@; }
+QWidget#ProjectOverview QLabel#ProjectOverviewValue[tone="warning"] { color: @warning@; }
+QWidget#ProjectOverview QLabel#ProjectLifecycleBadge { color: @muted@; }
+QWidget#ProjectOverview QLabel#ProjectLifecycleBadge[state="active"] { color: @accent@; font-weight: 600; }
+QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar::tab:selected { color: @accent@; }
 """
