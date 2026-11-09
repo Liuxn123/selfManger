@@ -1,3 +1,4 @@
+from uuid import uuid4
 """Inline manual project task status updates keep one shared record and document."""
 import unittest
 from datetime import date, timedelta
@@ -10,7 +11,7 @@ from tests.support import evidence_root, start_visual_timing, visual
 from tests import test_action_center as domain_fixture
 from tests import test_project_plan_filter as ui_fixture
 from selfManger.domain import UserError
-from selfManger.project_task_documents import import_legacy_project_task_documents
+from tests.legacy_project_task_fixture import import_legacy_project_task_documents
 from selfManger.runtime import TaskContext
 from selfManger.ui.theme import setup_theme, apply_theme
 from selfManger.ui.plan_module_widgets import ProjectTaskStatusDialog
@@ -30,9 +31,9 @@ class ProjectStatusTests(unittest.TestCase):
         self.center.set_project_task_status(row["id"], "active")
         with self.assertRaises(UserError):
             self.center.set_project_task_status(row["id"], "done", expected=stale)
-        ai = self.store.add_planned_task({"title": "只在项目管理维护的 AI", "source": "ai"})
-        with self.assertRaises(UserError):
-            self.center.set_project_task_status(ai["id"], "done")
+        ai = self.store.add_planned_task({"title": "只在项目管理维护的 AI", "source": "ai"}, source_ref="project-doc:fixture:" + uuid4().hex)
+        self.center.set_project_task_status(ai["id"], "done")
+        self.assertEqual(self.store.planned_task(ai["id"])["status"], "done")
         self.center.delete_record("action", row["id"])
         with self.assertRaises(UserError):
             self.center.set_project_task_status(row["id"], "done")

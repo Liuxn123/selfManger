@@ -493,7 +493,7 @@ class ProjectPage(QWidget):
         layout.setSpacing(12)
         self.project_list = QFrame()
         self.project_list.setObjectName("ProjectSidebar")
-        self.project_list.setFixedWidth(260)
+        self.project_list.setFixedWidth(244)
         left = QVBoxLayout(self.project_list)
         left.setContentsMargins(12, 12, 12, 12)
         left.setSpacing(10)
@@ -606,7 +606,7 @@ class ProjectPage(QWidget):
         hero.setObjectName("ProjectHero")
         hero.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         hero_layout = QVBoxLayout(hero)
-        hero_layout.setContentsMargins(24, 20, 24, 12)
+        hero_layout.setContentsMargins(24, 16, 24, 8)
         hero_heading = QHBoxLayout()
         self.project_icon = QLabel()
         self.project_icon.setObjectName("ProjectIcon")
@@ -789,7 +789,7 @@ class ProjectPage(QWidget):
         task_layout = QVBoxLayout(self.task_page)
         task_layout.setContentsMargins(16, 14, 16, 14)
         task_layout.setSpacing(12)
-        task_hint = QLabel("项目任务以主 SQLite 为准；项目内“任务/项目任务.md”是自动生成的查看备份，不回写数据库。Agent 协作事项单独记录在 agent/TASKS.md；关联个人行动仍只保存在 SQLite。")
+        task_hint = QLabel("直接新建任务，双击编辑内容；完成状态与关联行动同步。")
         task_hint.setWordWrap(True)
         task_layout.addWidget(task_hint)
         task_toolbar = QHBoxLayout()
@@ -799,22 +799,18 @@ class ProjectPage(QWidget):
         self.refresh_project_task_backup_button = QPushButton("生成/更新 Markdown 备份")
         self.refresh_project_task_backup_button.clicked.connect(self.refresh_project_task_backup)
         task_toolbar.addWidget(self.refresh_project_task_backup_button)
-        self.import_legacy_project_tasks_button = QPushButton("迁入旧任务（一次）")
-        self.import_legacy_project_tasks_button.clicked.connect(self.import_legacy_project_tasks)
-        task_toolbar.addWidget(self.import_legacy_project_tasks_button)
+        self.refresh_project_task_backup_button.hide()
+        self.project_task_backup_label.hide()
         task_layout.addLayout(task_toolbar)
         task_columns = QHBoxLayout()
         task_columns.setSpacing(12)
         self.task_lists = {}
         self.task_add_buttons = {}
         self.task_edit_buttons = {}
-        self.task_document_buttons = {}
-        self.task_document_paths = {}
         self.task_status_buttons = {}
         self.task_delete_buttons = {}
         for source, title, document_hint, document_path in (
-            ("ai", "AI 规划任务", "应用任务保存在 SQLite；历史文档仅支持一次迁入。", "agent/TASKS-AI.md"),
-            ("manual", "关联行动", "与计划和工作台共用同一 SQLite 记录。", "agent/TASKS-MANUAL.md"),
+            ("tasks", "任务", "双击任务可编辑；状态和日期与关联行动同步。", "agent/TASKS.md"),
         ):
             card_frame = QFrame()
             card_frame.setObjectName("ProjectOverviewCard")
@@ -823,12 +819,9 @@ class ProjectPage(QWidget):
             card_layout.setSpacing(8)
             heading = QHBoxLayout()
             heading.addWidget(label(title, "TodaySectionTitle"), 1)
-            add_button = QPushButton("＋ 新建行动" if source == "manual" else "＋ 新建任务")
-            add_button.clicked.connect(lambda _checked=False, value=source: self.create_shared_task(value))
+            add_button = QPushButton("＋ 新建任务")
+            add_button.clicked.connect(self.create_shared_task)
             heading.addWidget(add_button)
-            document_button = QPushButton("查看旧文档")
-            document_button.clicked.connect(lambda _checked=False, path=document_path: self.open_task_source_document(path))
-            heading.addWidget(document_button)
             card_layout.addLayout(heading)
             hint = QLabel(document_hint)
             hint.setObjectName("Subtitle")
@@ -837,18 +830,18 @@ class ProjectPage(QWidget):
             task_list.setObjectName("ProjectNotesList")
             task_list.setWordWrap(True)
             task_list.setSpacing(4)
-            task_list.itemDoubleClicked.connect(lambda _item, value=source: self.edit_shared_task(value))
+            task_list.itemDoubleClicked.connect(lambda _item: self.edit_shared_task())
             card_layout.addWidget(task_list, 1)
             edit_button = QPushButton("编辑所选任务")
             edit_button.setEnabled(False)
-            edit_button.clicked.connect(lambda _checked=False, value=source: self.edit_shared_task(value))
+            edit_button.clicked.connect(self.edit_shared_task)
             task_list.currentItemChanged.connect(lambda *_args: self.update_selection_actions())
             actions = QHBoxLayout()
             actions.addStretch()
             status_button = QPushButton("编辑状态")
-            status_button.clicked.connect(lambda _checked=False, value=source: self.edit_shared_task_status(value))
+            status_button.clicked.connect(self.edit_shared_task_status)
             delete_button = QPushButton("删除任务")
-            delete_button.clicked.connect(lambda _checked=False, value=source: self.delete_shared_task(value))
+            delete_button.clicked.connect(self.delete_shared_task)
             for button in (edit_button, status_button, delete_button):
                 button.setEnabled(False)
                 actions.addWidget(button)
@@ -858,8 +851,6 @@ class ProjectPage(QWidget):
             self.task_lists[source] = task_list
             self.task_add_buttons[source] = add_button
             self.task_edit_buttons[source] = edit_button
-            self.task_document_buttons[source] = document_button
-            self.task_document_paths[source] = document_path
             task_columns.addWidget(card_frame, 1)
         task_layout.addLayout(task_columns, 1)
         self.documents.addTab(self.task_page, "任务")
@@ -1265,15 +1256,15 @@ class ProjectPage(QWidget):
         for source, task_list in self.task_lists.items():
             task_list.blockSignals(True)
             task_list.clear()
-            group = sorted([task for task in tasks if task.get("source") == source], key=lambda task: task.get("done", task["status"] == "done"))
+            group = sorted(tasks, key=lambda task: task.get("done", task["status"] == "done"))
             for task in group:
                 status = "done" if task.get("done") else task["status"]
                 state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
                 due = task.get("occurrence_day") or task.get("due_date") or "未设置日期"
-                label = "个人行动 · " if task.get("personal") else ""
+                label = ""
                 row = QListWidgetItem(f"{task['title']}\n{label}{state} · {due}")
                 row.setData(Qt.ItemDataRole.UserRole, task)
-                origin = "个人行动：在计划中编辑正文" if task.get("personal") else "AI 项目任务" if source == "ai" else "项目行动"
+                origin = "任务"
                 row.setToolTip(origin + "\n" + task["title"] + ("\n" + task.get("notes", "") if task.get("notes") else ""))
                 task_list.addItem(row)
             if not group:
@@ -1282,8 +1273,8 @@ class ProjectPage(QWidget):
             task_list.blockSignals(False)
             self.task_edit_buttons[source].setEnabled(False)
 
-    def selected_shared_task(self, source):
-        row = self.task_lists[source].currentItem()
+    def selected_shared_task(self):
+        row = self.task_lists["tasks"].currentItem()
         task = row.data(Qt.ItemDataRole.UserRole) if row else None
         project, root = self.selected(), self.root()
         if (not task or not project or not root or task.get("project_id") != project["id"]
@@ -1291,8 +1282,8 @@ class ProjectPage(QWidget):
             return None
         return task
 
-    def edit_shared_task_status(self, source):
-        task = self.selected_shared_task(source)
+    def edit_shared_task_status(self):
+        task = self.selected_shared_task()
         project = self.selected()
         if task and project and project.get("state") == "active" and not self.saving:
             dialog = ProjectTaskStatusDialog(self, {**task, "done": task.get("done", task["status"] == "done")})
@@ -1308,9 +1299,6 @@ class ProjectPage(QWidget):
         self.saving = True
         def operation(context):
             context.checkpoint()
-            if row["source"] == "ai":
-                return ActionCenter(self.window.store).set_ai_project_task_status(
-                    row["id"], status, expected=row)
             return ActionCenter(self.window.store).set_project_task_status(row["id"], status, expected=row, day=row.get("occurrence_day"))
         def saved(_result):
             self._sync_project_task_backup(row["project_id"])
@@ -1327,8 +1315,8 @@ class ProjectPage(QWidget):
                 on_released()
         self.window.task_completed.connect(released)
 
-    def delete_shared_task(self, source):
-        task = self.selected_shared_task(source)
+    def delete_shared_task(self):
+        task = self.selected_shared_task()
         project = self.selected()
         if not task or not project or project.get("state") == "archived":
             return
@@ -1344,16 +1332,27 @@ class ProjectPage(QWidget):
                 QMessageBox.warning(self, "任务已删除", report["warning"])
         self.window.submit(None, "删除项目任务", operation, saved, persist_result=False)
 
-    def edit_shared_task(self, source):
+    def edit_shared_task(self):
         project = self.selected()
         if not project or project.get("state") != "active":
             return
-        task = self.selected_shared_task(source)
+        task = self.selected_shared_task()
         if not task or not task.get("id"):
             return
         if is_personal_action(task):
-            self.window.navigation.setCurrentRow(self.window.PLAN)
-            self.window.planning_page.open_editor(record=self.window.service.planned_task(task["id"]))
+            from .action_page import ItemEditor, ItemDialog
+            planning = self.window.planning_page
+            dialog = ItemDialog(planning)
+            dialog.setWindowTitle("编辑任务")
+            dialog.resize(540, 640)
+            layout = QVBoxLayout(dialog)
+            planning.rules = planning.service.rules()
+            editor = ItemEditor(planning, record=self.window.service.planned_task(task["id"]))
+            layout.addWidget(editor)
+            editor.cancel.clicked.connect(dialog.reject)
+            editor.save.clicked.connect(lambda: planning.save_editor(editor, on_saved=lambda _result: dialog.accept()))
+            dialog.exec()
+            self.refresh_project_task_views()
             return
         due_date = date.fromisoformat(task["due_date"]) if task.get("due_date") else None
         dialog = UnifiedTaskDialog(self.window, kind=task.get("kind", "task"), due_date=due_date,
@@ -1402,80 +1401,25 @@ class ProjectPage(QWidget):
     def on_project_tab_changed(self, index):
         self.update_selection_actions()
 
-    def import_legacy_project_tasks(self):
-        project = self.selected()
-        if not project:
-            return
-        identity = project["id"]
-        workspace = self.workspace()
-        from ..project_task_documents import preview_legacy_project_task_import, import_legacy_project_task_documents
-        def synced(_report):
-            self._sync_project_task_backup(identity)
-            if self.selected() and self.selected()["id"] == identity:
-                self.refresh_project_task_views()
-        def previewed(report):
-            if not self.selected() or self.selected()["id"] != identity:
-                return
-            if report.get("already_imported"):
-                QMessageBox.information(self, "已迁入", "该项目的旧任务文档已经迁入过；之后只使用 SQLite 中的任务记录。")
-                self.update_selection_actions()
-                return
-            message = (f"将新增 {report['added']} 条旧任务；与数据库中现有任务冲突的 {report['changed']} 条保留数据库版本。\n"
-                       f"已删除记录忽略 {report['ignored']} 条。导入不会修改或删除任何 Markdown 文件。\n"
-                       "请核对后确认一次性迁移。")
-            if QMessageBox.question(self, "确认导入任务", message,
-                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-                return
-            self.submit("一次性迁入项目任务",
-                        lambda context: import_legacy_project_task_documents(self.window.store, workspace, identity, context,
-                                                                    preview_token=report["token"]),
-                        synced, persist_result=False)
-        self.submit("预览旧项目任务迁移",
-                    lambda context: preview_legacy_project_task_import(self.window.store, workspace, identity, context),
-                    previewed, persist_result=False)
-
-    def open_task_source_document(self, relative):
-        project = self.selected()
-        if not project:
-            return
-        identity = project["id"]
-        workspace = self.workspace()
-        self.submit("在 Obsidian 中打开任务文档",
-                    lambda _context: project_uri(workspace, identity, relative),
-                    self.launch_obsidian, persist_result=False)
-
     def render_shared_project_tasks(self, view, project):
         tasks = self.linked_project_tasks(project)
         lines = ["关联个人行动与计划与待办共用记录，日期和完成状态不需重复维护。",
                  "项目文档任务留在项目管理，不自动进入个人收集箱。", ""]
-        for source, heading in (("ai", "AI 规划"), ("manual", "手动编写")):
-            group = [task for task in tasks if task["source"] == source]
-            lines.append(f"## {heading}（{len(group)}）")
-            if not group:
-                lines.append("暂无任务。")
-            for task in group:
-                mark = "x" if task["status"] == "done" else " "
-                state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(task["status"], task["status"])
-                due = f" · {task['due_date']}" if task["due_date"] else " · 待排期"
-                lines.append(f"- [{mark}] {task['title']} · {state}{due}")
-            lines.append("")
+        lines.append(f"## 任务（{len(tasks)}）")
+        for task in tasks:
+            mark = "x" if task.get("done") or task["status"] == "done" else " "
+            state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(task["status"], task["status"])
+            lines.append(f"- [{mark}] {task['title']} · {state} · {task.get('due_date') or '待排期'}")
         view.setPlainText("\n".join(lines))
 
-    def create_shared_task(self, source="manual"):
+    def create_shared_task(self):
         project = self.selected()
         if not project:
             QMessageBox.information(self, "选择项目", "先选择一个项目，再为它创建关联任务。")
             return
-        if project.get("state") != "active" or source not in self.task_lists:
-            return
-        if source == "manual":
-            self.window.planning_page.new_dialog(project_id=project["id"])
+        if project.get("state") != "active":
             return
         dialog = UnifiedTaskDialog(self.window, project_id=project["id"])
-        source_index = dialog.source.findData(source)
-        if source_index >= 0:
-            dialog.source.setCurrentIndex(source_index)
         dialog.project.setEnabled(False)
         dialog.save_handler = lambda: self.save_shared_task_dialog(dialog)
         dialog.exec()
@@ -1501,8 +1445,6 @@ class ProjectPage(QWidget):
                 row = next((row for row in center.actions() if row["id"] == identity), None)
                 return center.complete(identity, done, row["occurrence_day"] if row else None)
             center = ActionCenter(self.window.store)
-            if task.get("source") == "ai":
-                return center.set_ai_project_task_status(identity, status, expected=task)
             return center.set_project_task_status(identity, status, expected=task)
         submitted = self.window.submit(None, "更新项目任务状态", update,
                                        saved, persist_result=False)
@@ -1637,7 +1579,8 @@ class ProjectPage(QWidget):
                 item["date_label"] = (str(start) + " – " + str(end)).strip(" –")
                 self.project_rows.append(item)
             self.render()
-            message = f"{len(self.project_rows)} 个项目 · Obsidian 与管家使用同一份文件；外部修改后可点击“刷新”同步。归档不等于备份。"
+            message = f"{len(self.project_rows)} 个项目 · 本地工作区"
+            self.message.setToolTip("Obsidian 与管家使用同一份文件；外部修改后点击刷新同步。归档不等于备份。")
             if vault_sync.get("hidden_count"):
                 message += f" 已从 Obsidian 隐藏 {vault_sync['hidden_count']} 个归档项目入口。"
             errors = vault_sync.get("errors", [])
@@ -1749,32 +1692,14 @@ class ProjectPage(QWidget):
         self.obsidian_button.setEnabled(enabled and has_obsidian_document)
         self.obsidian_button.setText("在 Obsidian 中编辑")
         self.obsidian_button.setToolTip("打开当前标签对应的项目原文；任务标签打开任务索引")
-        imported = False
-        legacy_documents = set()
-        if item:
-            try:
-                from ..project_task_documents import legacy_project_task_documents_exist, project_task_documents_imported
-                workspace = self.workspace()
-                imported = project_task_documents_imported(self.window.store, workspace, item["id"])
-                if legacy_project_task_documents_exist(workspace, item["id"]):
-                    for source, relative_path in self.task_document_paths.items():
-                        path = workspace.path(item["path"] + "/" + relative_path)
-                        if path.is_file():
-                            legacy_documents.add(source)
-            except (OSError, UserError):
-                imported = False
-        self.import_legacy_project_tasks_button.setVisible(bool(item) and bool(legacy_documents) and not imported)
-        self.import_legacy_project_tasks_button.setEnabled(enabled and not archived and not imported)
         for source in self.task_lists:
             self.task_add_buttons[source].setEnabled(enabled and not archived)
-            task = self.selected_shared_task(source)
+            task = self.selected_shared_task()
             mutable = enabled and not archived and bool(task and task.get("id"))
             self.task_edit_buttons[source].setEnabled(mutable)
             self.task_status_buttons[source].setEnabled(mutable)
             self.task_delete_buttons[source].setEnabled(mutable)
-            self.task_document_buttons[source].setVisible(source in legacy_documents)
-            self.task_document_buttons[source].setEnabled(enabled and source in legacy_documents)
-        self.task_add_buttons["ai"].setEnabled(enabled and not archived)
+        self.task_add_buttons["tasks"].setEnabled(enabled and not archived)
         self.refresh_project_task_backup_button.setEnabled(enabled and not archived)
         self.open_notes_directory_button.setEnabled(enabled)
         self.refresh_notes_button.setEnabled(enabled)

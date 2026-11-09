@@ -137,7 +137,7 @@ def install_project_schedule_row(page, item, row, names):
     title.setToolTip(row["title"])
     title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     content.addWidget(title)
-    source = "个人行动" if row["personal"] else "AI 规划" if row["source"] == "ai" else "项目任务文档"
+    source = "任务"
     content.addWidget(label(" · ".join((names.get(row["project_id"], row["project_id"]), source,
         row.get("occurrence_day") or "未设置日期"))))
     layout.addLayout(content, 1)

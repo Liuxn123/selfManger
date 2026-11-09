@@ -1,3 +1,4 @@
+from uuid import uuid4
 """Project selection includes existing shared arrangements without copying records."""
 import unittest
 from datetime import date, timedelta
@@ -53,14 +54,14 @@ class ProjectPlanFilterTests(unittest.TestCase):
         other = str((self.root / "workspace-b").resolve())
         original = store.add_planned_task({"title": "项目原有手动安排", "project_id": "P-1",
             "project_root": root, "source": "manual"})
-        store.add_planned_task({"title": "同项目 AI 规划", "project_id": "P-1",
-            "project_root": root, "source": "ai"})
+        old = store.add_planned_task({"title": "同项目 AI 规划", "project_id": "P-1",
+            "project_root": root, "source": "ai"}, source_ref="project-doc:fixture:" + uuid4().hex)
         store.add_planned_task({"title": "另一个工作区的同编号", "project_id": "P-1", "project_root": other})
         store.add_planned_task({"title": "另一个项目", "project_id": "P-2", "project_root": root})
         before = store.planned_tasks()
         first = center.project_schedule(root, {"P-1"})
         second = center.project_schedule(root, {"P-1"})
-        self.assertEqual([row["id"] for row in first], [original["id"]])
+        self.assertEqual({row["id"] for row in first}, {original["id"], old["id"]})
         self.assertEqual(first, second)
         self.assertEqual(store.planned_tasks(), before)
         self.assertEqual(center.actions("today"), [])
@@ -95,32 +96,32 @@ class ProjectPlanFilterTests(unittest.TestCase):
         self.assertEqual(len(page.service.plans()), 3)
         self.assertEqual(window.store.planned_task(tasks[1]["id"])["source"], "manual")
 
-    def test_only_manual_tasks_are_listed_searched_and_counted_without_changing_ai(self):
+    def test_all_tasks_are_listed_searched_and_counted_without_changing_records(self):
         window, page = self.open_page()
         workspace, projects = self.workspace(window)
         root = str(workspace.root)
         manual = page.service.save_action({"title": "计划和项目模块测试及功能完善", "project_id": projects[0], "project_root": root})
         ai = [window.store.add_planned_task({"title": "AI 隐藏检索词 " + str(i), "source": "ai", "status": "done",
-               "project_id": projects[0], "project_root": root}) for i in range(30)]
+               "project_id": projects[0], "project_root": root}, source_ref="project-doc:fixture:" + uuid4().hex) for i in range(30)]
         before = window.store.planned_tasks(project_root=root)
         page.select_view("project-plans")
         self.settle(window)
         page.project_filter.setCurrentIndex(page.project_filter.findData(projects[0]))
-        self.assertEqual(page.project_records_list.count(), 1)
-        self.assertEqual(page.project_records_list.item(0).data(Qt.ItemDataRole.UserRole)["id"], manual["id"])
-        self.assertEqual([value.text() for _, value in page.module_summary.values], ["0", "1", "0"])
-        self.assertIn("手动任务 · 1", page.project_records_title.text())
+        self.assertEqual(page.project_records_list.count(), 31)
+        self.assertIn(manual["id"], [page.project_records_list.item(i).data(Qt.ItemDataRole.UserRole)["id"] for i in range(page.project_records_list.count())])
+        self.assertEqual([value.text() for _, value in page.module_summary.values], ["0", "31", "30"])
+        self.assertIn("任务 · 31", page.project_records_title.text())
         page.search.setText("隐藏检索词")
         QTest.qWait(220)
         self.settle(window)
-        self.assertEqual(page.project_records_list.count(), 0)
-        self.assertEqual([value.text() for _, value in page.module_summary.values], ["0", "0", "0"])
+        self.assertEqual(page.project_records_list.count(), 30)
+        self.assertEqual([value.text() for _, value in page.module_summary.values], ["0", "30", "30"])
         self.assertEqual(window.store.planned_tasks(project_root=root), before)
-        self.assertEqual(len(window.store.planned_tasks(project_root=root, source="ai")), 30)
+        self.assertEqual(len(window.store.planned_tasks(project_root=root, source="manual")), 31)
         page.search.clear()
         QTest.qWait(220)
         self.settle(window)
-        self.assertEqual(page.project_records_list.count(), 1)
+        self.assertEqual(page.project_records_list.count(), 31)
 
     def test_existing_project_tasks_are_visible_without_new_personal_plans(self):
         window, page = self.open_page()
@@ -137,7 +138,7 @@ class ProjectPlanFilterTests(unittest.TestCase):
         self.assertEqual(page.service.plans(), [])
         def inspect(dialog):
             self.assertIn("项目管理中已有的任务", dialog.text.toPlainText())
-            self.assertIn("项目任务文档", dialog.text.toPlainText())
+            self.assertIn("类别：任务", dialog.text.toPlainText())
             return 0
         with patch("selfManger.ui.library.TextReportDialog.exec", inspect):
             page.open_project_record(page.project_records_list.item(0).data(Qt.ItemDataRole.UserRole))

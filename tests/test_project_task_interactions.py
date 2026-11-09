@@ -1,3 +1,4 @@
+from uuid import uuid4
 """Project task edits use shared SQLite records."""
 import sqlite3
 import unittest
@@ -18,7 +19,7 @@ from selfManger.ui import projects
 from selfManger.ui.plan_module_widgets import ProjectTaskStatusDialog
 from selfManger.ui.theme import setup_theme
 from selfManger.ui.task_dialog import UnifiedTaskDialog
-from selfManger.project_task_documents import _render
+from tests.legacy_project_task_fixture import _render
 from selfManger.project_details import ProjectDetailReader
 from selfManger.project_task_backup import project_task_backup_status, write_project_task_backup
 
@@ -67,7 +68,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         dialog.close()
 
     def select_task(self, page, identity, source="manual"):
-        widget = page.task_lists[source]
+        widget = page.task_lists["tasks"]
         for index in range(widget.count()):
             row = widget.item(index)
             if (row.data(Qt.ItemDataRole.UserRole) or {}).get("id") == identity:
@@ -111,12 +112,12 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             self.assertEqual(dialog.result(), 1)
             return dialog.result()
         with patch.object(ProjectTaskStatusDialog, "exec", save):
-            page.edit_shared_task_status("manual")
+            page.edit_shared_task_status()
         self.assertEqual(window.store.planned_task(active["id"])["status"], "done")
         self.assertIsNone(center.documents.path("action", active["id"]))
         self.select_task(page, active["id"])
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            page.delete_shared_task("manual")
+            page.delete_shared_task()
             self.settle(window)
         self.assertIsNone(window.store.planned_task(active["id"]))
         self.assertFalse(window.today_page.open_daily_button.isVisible())
@@ -128,7 +129,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
     def test_project_task_mutations_do_not_write_legacy_documents(self):
         window, page, workspace, project = self.seed()
         task = window.store.add_planned_task({"title": "原AI任务", "source": "ai", "project_id": project,
-                                              "project_root": str(workspace.root)})
+                                              "project_root": str(workspace.root)}, source_ref="project-doc:fixture:" + uuid4().hex)
         path = workspace.path(workspace.project(project)["path"] + "/agent/TASKS-AI.md")
         path.write_text(_render("ai", [task]), encoding="utf-8")
         original = path.read_bytes()
@@ -143,7 +144,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             self.assertEqual(dialog.result(), 1)
             return dialog.result()
         with patch.object(ProjectTaskStatusDialog, "exec", complete):
-            page.edit_shared_task_status("ai")
+            page.edit_shared_task_status()
         self.assertEqual(window.store.planned_task(task["id"])["status"], "done")
         self.assertEqual(path.read_bytes(), original)
         backup_path = workspace.path(workspace.project(project)["path"] + "/任务/项目任务.md")
@@ -151,7 +152,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
         self.select_task(page, task["id"], "ai")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            page.delete_shared_task("ai")
+            page.delete_shared_task()
             self.settle(window)
         page.refresh()
         self.settle(window)
@@ -166,7 +167,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         project_task = window.store.add_planned_task({
             "title": "SQLite 项目任务", "source": "ai", "project_id": project,
             "project_root": project_root, "status": "planned",
-        })
+        }, source_ref="project-doc:fixture:" + uuid4().hex)
         personal_action = window.store.add_planned_task({
             "title": "个人每日行动", "source": "manual", "project_id": project,
             "project_root": project_root, "status": "planned",
@@ -197,20 +198,11 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "conflict")
         self.assertEqual(conflict["state"], "conflict")
 
-    def test_import_button_previews_and_requires_confirmation(self):
+    def test_retired_split_document_import_is_not_exposed(self):
         window, page, workspace, project = self.seed()
-        path = workspace.path(workspace.project(project)["path"] + "/agent/TASKS-AI.md")
-        path.write_text(_render("ai", [{"id": "new", "title": "迁入任务", "kind": "task", "status": "planned"}]), encoding="utf-8")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
-            page.import_legacy_project_tasks()
-            self.settle(window)
-            self.assertTrue(question.called)
-            self.assertIn("一次性迁移", question.call_args.args[2])
-        self.assertEqual(window.store.planned_tasks(project_id=project, project_root=str(workspace.root)), [])
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            page.import_legacy_project_tasks()
-            self.settle(window)
-        self.assertEqual([row["title"] for row in window.store.planned_tasks(project_id=project, project_root=str(workspace.root))], ["迁入任务"])
+        self.assertFalse(hasattr(page, "import_legacy_project_tasks_button"))
+        self.assertFalse(hasattr(page, "import_legacy_project_tasks"))
+        self.assertEqual(list(page.task_lists), ["tasks"])
 
     def test_invalid_document_reports_location_preserves_source_and_other_details(self):
         window, page, workspace, project = self.seed()
@@ -220,7 +212,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         page.refresh()
         self.settle(window)
         self.assertEqual(path.read_text(encoding="utf-8"), invalid)
-        from selfManger.project_task_documents import import_legacy_project_task_documents
+        from tests.legacy_project_task_fixture import import_legacy_project_task_documents
         with self.assertRaises(UserError) as error:
             import_legacy_project_task_documents(window.store, workspace, project)
         self.assertIn("TASKS-AI.md", str(error.exception))
@@ -230,7 +222,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         path.write_text(invalid.replace("| invalid-kind |", "| task |"), encoding="utf-8")
         page.refresh()
         self.settle(window)
-        from selfManger.project_task_documents import import_legacy_project_task_documents
+        from tests.legacy_project_task_fixture import import_legacy_project_task_documents
         import_legacy_project_task_documents(window.store, workspace, project)
         self.assertEqual(window.store.planned_tasks(project_id=project, project_root=str(workspace.root))[0]["title"], "错误类型任务")
 
@@ -244,7 +236,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         window, page, workspace, project = self.seed()
         other = workspace.create("另一个项目", "隔离切换", False, TaskContext())["project_id"]
         task = window.store.add_planned_task({"title": "旧AI类型任务", "source": "ai", "project_id": project,
-                                              "project_root": str(workspace.root)})
+                                              "project_root": str(workspace.root)}, source_ref="project-doc:fixture:" + uuid4().hex)
         path = workspace.path(workspace.project(project)["path"] + "/agent/TASKS-AI.md")
         path.write_text(_render("ai", [task]).replace("| task |", "| AI规划 |"), encoding="utf-8")
         with patch.object(QMessageBox, "warning") as warning:
@@ -255,7 +247,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
                 page.table.selectRow(index)
                 self.settle(window)
             warning.assert_not_called()
-        self.assertEqual(window.store.planned_task(task["id"])["source"], "ai")
+        self.assertEqual(window.store.planned_task(task["id"])["source"], "manual")
         self.assertEqual(window.store.planned_task(task["id"])["kind"], "task")
         self.assertIn("旧AI类型任务", self.select_task(page, task["id"], "ai").text())
         self.assertIn("| AI规划 |", path.read_text(encoding="utf-8"))
@@ -281,7 +273,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             self.assertEqual(dialog.result(), 1)
             return dialog.result()
         with patch.object(ProjectTaskStatusDialog, "exec", undo):
-            page.edit_shared_task_status("manual")
+            page.edit_shared_task_status()
         self.assertFalse(center.actions("today")[0]["done"])
         self.assertEqual(window.store.planned_task(task["id"])["due_date"], start)
 
@@ -302,16 +294,16 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             dialog.reject()
             return dialog.result()
         with patch.object(ProjectTaskStatusDialog, "exec", fail), patch("selfManger.action_center.ActionCenter.set_project_task_status", side_effect=UserError("模拟保存失败")):
-            page.edit_shared_task_status("manual")
+            page.edit_shared_task_status()
         self.assertEqual(window.store.planned_task(task["id"])["status"], "planned")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
-            page.delete_shared_task("manual")
+            page.delete_shared_task()
         self.assertIsNotNone(window.store.planned_task(task["id"]))
 
     def test_task_editor_failure_keeps_draft_and_retry_updates_same_identity(self):
         window, page, workspace, project = self.seed()
         task = window.store.add_planned_task({"title": "编辑原文", "source": "ai", "project_id": project,
-                                              "project_root": str(workspace.root)})
+                                              "project_root": str(workspace.root)}, source_ref="project-doc:fixture:" + uuid4().hex)
         page.refresh()
         self.settle(window)
         self.select_task(page, task["id"], "ai")
@@ -335,7 +327,7 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             self.assertEqual(dialog.result(), 1)
             return dialog.result()
         with patch.object(UnifiedTaskDialog, "exec", edit), patch.object(window.store, "update_planned_task", side_effect=fail_once):
-            page.edit_shared_task("ai")
+            page.edit_shared_task()
         self.assertEqual(window.store.planned_task(task["id"])["title"], "保留草稿")
         self.assertEqual(len(window.store.planned_tasks()), 1)
         backup = workspace.path(workspace.project(project)["path"] + "/任务/项目任务.md")
@@ -345,14 +337,14 @@ class ProjectTaskInteractionTests(unittest.TestCase):
     def test_stale_task_rows_cannot_mutate_previous_project_after_switch(self):
         window, page, workspace, project = self.seed()
         task = window.store.add_planned_task({"title": "上一项目任务", "source": "ai", "project_id": project,
-                                              "project_root": str(workspace.root)})
+                                              "project_root": str(workspace.root)}, source_ref="project-doc:fixture:" + uuid4().hex)
         page.refresh()
         self.settle(window)
         self.select_task(page, task["id"], "ai")
         with patch.object(page, "selected", return_value={"id": "another-project", "state": "active"}):
-            self.assertIsNone(page.selected_shared_task("ai"))
+            self.assertIsNone(page.selected_shared_task())
             with patch.object(UnifiedTaskDialog, "exec") as opened, patch.object(window.store, "set_planned_task_status") as saved:
-                page.edit_shared_task("ai")
+                page.edit_shared_task()
                 page.toggle_shared_task(task["id"], True)
                 opened.assert_not_called()
                 saved.assert_not_called()

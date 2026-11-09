@@ -6,7 +6,7 @@ TASK_FORMAT = """## 任务与项目协作资料
 
 - 项目业务任务由 selfManger 项目“任务”页保存到 SQLite；请在那里创建或编辑应用任务。不要创建或维护 TASKS-AI.md / TASKS-MANUAL.md 作为应用任务副本。
 - `agent/TASKS.md` 仅记录 Agent 的开发执行事项与交接，不是应用任务数据库；需要用户决定的新增业务任务先在回复中提出。
-- 已有 TASKS-AI.md / TASKS-MANUAL.md 是历史资料。不得覆盖或持续同步；应用提供一次性预览迁入，迁入后数据库记录为准。
+- 已有 TASKS-AI.md / TASKS-MANUAL.md 是历史资料。不得覆盖或持续同步；应用不再提供旧分表导入或同步；已有数据库任务统一转换为可编辑任务。
 - 里程碑与可验证验收条件写入 MILESTONES.md；当前阶段写入 STATUS.md，实质进展追加 HANDOFF.md。
 """
 

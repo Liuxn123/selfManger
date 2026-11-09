@@ -16,7 +16,7 @@ from .document_transactions import atomic_action
 def is_personal_action(task: dict) -> bool:
     """Project document checklists and agent jobs do not become personal inbox items."""
     ref = task.get("source_ref") or ""
-    return task.get("source") != "ai" and not ref.startswith(("legacy:project:", "project-doc:"))
+    return not ref.startswith(("legacy:project:", "project-doc:"))
 
 
 class ActionCenter:
@@ -130,7 +130,7 @@ class ActionCenter:
         ids = set(project_ids)
         personal = {row["id"]: row for row in self.actions("all", day=day, project_root=root)}
         result = []
-        for task in self.store.planned_tasks(project_root=root, source="manual"):
+        for task in self.store.planned_tasks(project_root=root):
             if task.get("project_id") not in ids:
                 continue
             row = personal.get(task["id"])
@@ -156,8 +156,6 @@ class ActionCenter:
             raise UserError("任务状态无效。")
         if expected and any(record[key] != expected.get(key) for key in record):
             raise UserError("任务已被其他操作修改，请刷新后再修改状态。")
-        if record["source"] != "manual":
-            raise UserError("只能修改现有项目任务的状态，请刷新后重试。")
         if identity in self.rules():
             if status == "active":
                 raise UserError("周期行动请修改当天打卡状态。")
@@ -167,21 +165,11 @@ class ActionCenter:
         return self.store.set_planned_task_status(identity, status, expected=record)
 
     @atomic_action
-    def set_ai_project_task_status(self, identity: str, status: str, *, expected=None) -> dict:
-        """Apply the explicit status override offered by the project editor."""
-        current = self.store.planned_task(identity)
-        if not current or current.get("source") != "ai":
-            raise UserError("AI 项目任务已变化，请刷新后重试。")
-        if expected is not None and any(current[key] != expected.get(key) for key in current):
-            raise UserError("AI 项目任务已变化，请刷新后重试。")
-        return self.store.set_planned_task_status(
-            identity, status, manual_override=True, expected=current)
-
-    @atomic_action
     def save_project_task(self, values: dict, identity: str | None = None, *, expected=None) -> dict:
         """Create or edit a project task through the shared task business service."""
         if not identity:
-            return self.store.add_planned_task(values)
+            return self.store.add_planned_task({**values, "source": "manual"},
+                                               source_ref="project-doc:sqlite:" + uuid4().hex)
         self.ensure_not_deleted("action", identity)
         current = self.store.planned_task(identity)
         if not current or (expected is not None and any(

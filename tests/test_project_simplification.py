@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from tests import test_ui_optimization as fixture
 from selfManger.project_prompts import TASK_FORMAT, project_prompt
-from selfManger.project_task_documents import _render, import_legacy_project_task_documents
+from tests.legacy_project_task_fixture import _render, import_legacy_project_task_documents
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
 from selfManger.ui.projects import ProjectDialog, ProjectPromptDialog
@@ -44,7 +44,7 @@ class ProjectSimplificationTests(unittest.TestCase):
         ai.write_text("# AI 规划\n" + _render("ai", [{"id": "new", "title": "导入示例", "kind": "task", "status": "planned"}]), encoding="utf-8")
         self.assertEqual(import_legacy_project_task_documents(window.store, workspace, item["id"])["imported"], 1)
         self.assertTrue(import_legacy_project_task_documents(window.store, workspace, item["id"])["already_imported"])
-        self.assertEqual(window.store.planned_tasks()[0]["source"], "ai")
+        self.assertEqual(window.store.planned_tasks()[0]["source"], "manual")
         self.assertEqual(before, manual.read_bytes())
         for initial in (True, False):
             dialog = ProjectPromptDialog(window, item, initial=initial)
@@ -61,8 +61,8 @@ class ProjectSimplificationTests(unittest.TestCase):
         self.assertFalse(hasattr(overview, "info_card"))
         snapshot = overview_snapshot("# 状态", "## 2026-10-22 — 验证\n真实动态正文", [])
         overview.set_data(snapshot, {"directory": str(self.root), "state": "active"}, {}, [], [])
-        self.assertTrue(overview.ai_tasks_card.isHidden())
-        self.assertTrue(overview.manual_tasks_card.isHidden())
+        self.assertTrue(overview.tasks_card.isHidden())
+        self.assertTrue(overview.tasks_card.isHidden())
         self.assertGreaterEqual(overview.side_sections.indexOf(overview.activity_card), 0)
         self.assertIn("真实动态正文", " ".join(label.text() for label in overview.findChildren(QLabel)))
 

@@ -13,7 +13,7 @@ from typing import Any, Iterator
 from uuid import uuid4
 
 from .domain import Resource, UserError
-from .task_ordering import order_project_ai_tasks
+from .task_ordering import order_project_tasks
 from .project_task_transactions import project_task_mutation
 from .portable import application_directory, portable_directory, encode_paths, decode_paths
 
@@ -91,7 +91,7 @@ class Store:
 
     # user_version 3/5 were historically re-stamped on every start while tables and columns kept
     # being added afterwards, so 5 does not prove the schema is complete; 6 does.
-    SCHEMA_VERSION = 10
+    SCHEMA_VERSION = 11
 
     def _migrate(self) -> None:
         with self.connect() as db:
@@ -213,6 +213,10 @@ class Store:
                 WHERE project_id IS NOT NULL AND trim(project_id)<>''
                   AND lower(trim(goal_id))='none'
             """)
+            # One-way upgrade: project tasks no longer have AI/manual origins.
+            # Preserve task IDs and content; mark project ownership before clearing origin.
+            db.execute("UPDATE planned_tasks SET source_ref='project-doc:unified:' || id WHERE source='ai'")
+            db.execute("UPDATE planned_tasks SET source='manual' WHERE source<>'manual'")
             db.execute(f"PRAGMA user_version={self.SCHEMA_VERSION}")
 
     @contextmanager
@@ -402,9 +406,7 @@ class Store:
         status = str(values.get("status", "planned"))
         if status not in {"planned", "active", "done"}:
             raise UserError("任务状态无效。")
-        source = str(values.get("source", "manual"))
-        if source not in {"ai", "manual"}:
-            raise UserError("任务来源无效。")
+        source = "manual"
         notes = str(values.get("notes", ""))
         if len(notes) > 20_000:
             raise UserError("任务备注不能超过 20000 字。")
@@ -439,17 +441,13 @@ class Store:
         return dict(row) if row else None
 
     @project_task_mutation
-    def update_planned_task(self, identity: str, values: dict[str, Any], *, manual_override: bool = False) -> dict[str, Any]:
+    def update_planned_task(self, identity: str, values: dict[str, Any]) -> dict[str, Any]:
         clean = self._validate_planned_task(values)
         existing = self.planned_task(identity)
         if not existing:
             raise UserError("任务已不存在，请刷新后重试。")
         if values.get("_expected") is not None and existing != values["_expected"]:
             raise UserError("任务已被其他操作修改，请保留草稿并刷新后重试。")
-        if existing["source"] == "ai" and clean["source"] != "ai":
-            raise UserError("AI 规划任务不能通过编辑改为手动来源。")
-        if existing["source"] == "ai" and existing["status"] != "done" and clean["status"] == "done" and not manual_override:
-            raise UserError("AI 规划任务必须由 Agent 执行并验证后才能完成。")
         with self.connect() as db:
             cursor = db.execute(
                 """UPDATE planned_tasks SET title=?, kind=?, due_date=?, project_id=?, project_root=?, goal_id=?, priority=?,
@@ -463,14 +461,12 @@ class Store:
 
     @project_task_mutation
     def set_planned_task_status(self, identity: str, status: str,
-                                manual_override: bool = False, expected: dict | None = None) -> dict[str, Any]:
+                                expected: dict | None = None) -> dict[str, Any]:
         if status not in {"planned", "active", "done"}:
             raise UserError("任务状态无效。")
         existing = self.planned_task(identity)
         if not existing:
             raise UserError("任务已不存在，请刷新后重试。")
-        if existing["source"] == "ai" and status == "done" and not manual_override:
-            raise UserError("AI 规划任务必须由 Agent 执行并验证后才能完成。")
         with self.connect() as db:
             if expected is not None:
                 if not db.in_transaction:
@@ -482,24 +478,6 @@ class Store:
             cursor = db.execute("UPDATE planned_tasks SET status=?, updated_at=? WHERE id=?", (status, now(), identity))
             if not cursor.rowcount:
                 raise UserError("任务已不存在，请刷新后重试。")
-        return self.planned_task(identity)
-
-    @project_task_mutation
-    def complete_ai_planned_task(self, identity: str, completion_note: str) -> dict[str, Any]:
-        """Persist the agent's verified completion record and complete the AI task."""
-        completion_note = str(completion_note or "").strip()
-        if not completion_note:
-            raise UserError("AI 必须提供完成记录后才能完成任务。")
-        if len(completion_note) > 6000:
-            raise UserError("AI 完成记录不能超过 6000 字。")
-        with self.connect() as db:
-            cursor = db.execute(
-                "UPDATE planned_tasks SET status='done', completion_note=?, updated_at=? "
-                "WHERE id=? AND source='ai' AND status='active'",
-                (completion_note, now(), identity),
-            )
-            if not cursor.rowcount:
-                raise UserError("只有进行中的 AI 规划任务可以由 Agent 标记完成；请刷新任务后重试。")
         return self.planned_task(identity)
 
     @project_task_mutation
@@ -553,7 +531,7 @@ class Store:
             args.append(source)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         maximum = max(1, min(int(limit), 5000))
-        project_order = project_id is not None and source in (None, "ai")
+        project_order = project_id is not None
         query = "SELECT * FROM planned_tasks" + where + " ORDER BY due_date IS NULL, due_date, created_at DESC"
         # Project numbering must be applied before limiting, otherwise a recent
         # batch (e.g. 32, 33) can displace 01 even in a small project preview.
@@ -564,5 +542,5 @@ class Store:
             rows = db.execute(query, args).fetchall()
         tasks = [dict(row) for row in rows]
         if project_order:
-            tasks = order_project_ai_tasks(tasks)
+            tasks = order_project_tasks(tasks)
         return tasks[:maximum]

@@ -88,6 +88,12 @@ class UnifiedTaskDialog(QDialog):
         self.goal.setPlaceholderText("可选择或输入目标编号")
         self._load_goals(record.get("goal_id", "") if record else goal_id)
         form.addRow("所属长期计划", self.goal)
+        self.status = QComboBox()
+        for text, value in (("未开始", "planned"), ("进行中", "active"), ("已完成", "done")):
+            self.status.addItem(text, value)
+        self.status.setMinimumHeight(38)
+        form.addRow("状态", self.status)
+
         return form
 
     def _build_advanced_form(self, record):
@@ -101,30 +107,16 @@ class UnifiedTaskDialog(QDialog):
         self.priority.setMinimumHeight(38)
         advanced_form.addRow("优先级", self.priority)
 
-        self.status = QComboBox()
-        for text, value in (("未开始", "planned"), ("进行中", "active"), ("已完成", "done")):
-            self.status.addItem(text, value)
-        self.status.setMinimumHeight(38)
-        advanced_form.addRow("状态", self.status)
-
-        self.source = QComboBox()
-        self.source.addItem("手动编写", "manual")
-        self.source.addItem("AI 规划", "ai")
-        self.source.setMinimumHeight(38)
-        advanced_form.addRow("来源", self.source)
-
         self.notes = QTextEdit()
         self.notes.setPlaceholderText("补充说明（可选）")
         self.notes.setFixedHeight(92)
         advanced_form.addRow("备注", self.notes)
         if record:
-            for widget, key in ((self.priority, "priority"), (self.source, "source"), (self.status, "status")):
+            for widget, key in ((self.priority, "priority"), (self.status, "status")):
                 index = widget.findData(record.get(key, ""))
                 if index >= 0:
                     widget.setCurrentIndex(index)
             self.notes.setPlainText(record.get("notes", ""))
-        self.source.currentIndexChanged.connect(self._sync_ai_edit_policy)
-        self._sync_ai_edit_policy()
         return advanced_form
 
     def _build_dialog_content(self, root, form, advanced_form, title, record):
@@ -133,14 +125,14 @@ class UnifiedTaskDialog(QDialog):
         card_layout = QVBoxLayout(card)
         card_layout.addLayout(form)
         self.advanced_button = QToolButton()
-        self.advanced_button.setText("更多选项 · 优先级、状态、来源、备注")
+        self.advanced_button.setText("更多选项 · 优先级、备注")
         self.advanced_button.setCheckable(True)
         self.advanced_fields = QWidget()
         self.advanced_fields.setLayout(advanced_form)
         self.advanced_button.toggled.connect(self.advanced_fields.setVisible)
         card_layout.addWidget(self.advanced_button)
         card_layout.addWidget(self.advanced_fields)
-        expanded = bool(record and (record.get("notes") or record.get("priority") or record.get("source") == "ai"))
+        expanded = bool(record and (record.get("notes") or record.get("priority")))
         self.advanced_button.setChecked(expanded)
         self.advanced_fields.setVisible(expanded)
         scroll = QScrollArea()
@@ -173,18 +165,6 @@ class UnifiedTaskDialog(QDialog):
     def reject(self):
         if not self.saving:
             super().reject()
-
-    def _sync_ai_edit_policy(self, *_):
-        ai_source = self.source.currentData() == "ai"
-        existing_ai = bool(self.record and self.record.get("source") == "ai")
-        if ai_source and not existing_ai and self.status.currentData() == "done":
-            self.status.setCurrentIndex(max(0, self.status.findData("planned")))
-        self.source.setEnabled(not existing_ai)
-        self.status.setEnabled(not ai_source)
-        if ai_source:
-            self.status.setToolTip("AI 规划任务必须由 Agent 执行并验证后才能完成。")
-        else:
-            self.status.setToolTip("")
 
     def _load_projects(self, selected):
         self.project.addItem("", "")
@@ -240,6 +220,5 @@ class UnifiedTaskDialog(QDialog):
             "goal_id": goal_id,
             "priority": self.priority.currentData(),
             "status": self.status.currentData(),
-            "source": self.source.currentData(),
             "notes": self.notes.toPlainText(),
         }

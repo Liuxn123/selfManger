@@ -13,11 +13,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QMessageBox
 
 from tests import test_ui_optimization as fixture
-from selfManger.project_task_documents import START, END, HEADER, import_legacy_project_task_documents
+from tests.legacy_project_task_fixture import START, END, HEADER, import_legacy_project_task_documents
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
 from selfManger.storage import Store
-from selfManger.task_ordering import order_project_ai_tasks, project_checklist_snapshot
+from selfManger.task_ordering import order_project_tasks, project_checklist_snapshot
 from selfManger.ui.project_widgets import overview_snapshot
 from selfManger.ui.theme import setup_theme
 from selfManger.ui.window import MainWindow
@@ -37,14 +37,14 @@ class ProjectAIOrderingTests(unittest.TestCase):
         rows = [{"title": title, "source": "manual" if i == 1 else "ai", "id": str(i)}
                 for i, title in enumerate(titles)]
         original = [dict(row) for row in rows]
-        result = order_project_ai_tasks(rows)
+        result = order_project_tasks(rows)
         self.assertEqual([row["title"] for row in result],
                          ["01、另一课", "手动任务", "无编号 AI", "1 学习", " 02. 学习", "10、学习", "33学习"])
         self.assertEqual(rows, original)
-        self.assertEqual(order_project_ai_tasks(list(reversed([rows[0], rows[3]]))),
-                         order_project_ai_tasks([rows[0], rows[3]]))
+        self.assertEqual(order_project_tasks(list(reversed([rows[0], rows[3]]))),
+                         order_project_tasks([rows[0], rows[3]]))
 
-    def test_only_numbered_ai_in_same_project_move_and_limit_follows_order(self):
+    def test_numbered_tasks_in_same_project_move_and_limit_follows_order(self):
         store = Store(self.root / "data")
         for title, source, project, root, due in (
                 ("10、课", "ai", "A", "root-A", "2026-01-01"),
@@ -58,7 +58,7 @@ class ProjectAIOrderingTests(unittest.TestCase):
                                     "project_root": root, "due_date": due})
         before = self.raw_tasks(store)
         scoped = store.planned_tasks(project_id="A", project_root="root-A")
-        self.assertEqual([row["title"] for row in scoped], ["02、课", "01、手动", "无编号AI", "10、课"])
+        self.assertEqual([row["title"] for row in scoped], ["01、手动", "02、课", "无编号AI", "10、课"])
         self.assertEqual(store.planned_tasks(project_id="A", project_root="root-A", limit=1), scoped[:1])
         for row in before:
             self.assertEqual(store.planned_task(row["id"]), row)
@@ -69,9 +69,6 @@ class ProjectAIOrderingTests(unittest.TestCase):
                          [r["project_root"] for r in before if r["project_id"] == "A"])
         self.assertEqual([r["title"] for r in all_roots if r["project_root"] == "root-B"], ["01、另一工作区"])
         self.assertEqual(store.planned_tasks(project_id="B")[0]["title"], "01、另一项目")
-        # Manual-only project reads retain the original date order.
-        self.assertEqual(store.planned_tasks(project_id="A", source="manual"),
-                         [row for row in before if row["project_id"] == "A" and row["source"] == "manual"])
 
     def test_project_checklist_read_model_merges_status_and_running_state(self):
         snapshot = {"checklist": {"tasks": [{"text": "文档任务"}], "total": 1, "done": 0,
@@ -87,7 +84,8 @@ class ProjectAIOrderingTests(unittest.TestCase):
 
         checklist = merged["checklist"]
         self.assertEqual([row["text"] for row in checklist["tasks"]], ["02、当前", "03、后续", "手动行动"])
-        self.assertEqual([row["text"] for row in checklist["ai_tasks"]], ["02、当前", "03、后续"])
+        self.assertNotIn("ai_tasks", checklist)
+        self.assertNotIn("manual_tasks", checklist)
         self.assertTrue(checklist["tasks"][0]["running"])
         self.assertEqual((checklist["total"], checklist["done"], checklist["in_progress"], checklist["pending"], checklist["progress"]),
                          (3, 1, 1, 1, 33))
@@ -148,9 +146,9 @@ class ProjectAIOrderingTests(unittest.TestCase):
         def verify(stage):
             self.settle(window)
             self.assertEqual(page.selected()["id"], identity)
-            listing = page.task_lists["ai"]
+            listing = page.task_lists["tasks"]
             listed = [listing.item(i).data(Qt.ItemDataRole.UserRole)["title"] for i in range(listing.count())]
-            overview = [label.text() for label in page.overview.ai_tasks_card.findChildren(QLabel, "ProjectTaskText")]
+            overview = [label.text() for label in page.overview.tasks_card.findChildren(QLabel, "ProjectTaskText")]
             self.assertEqual(listed, titles)
             self.assertEqual(overview, titles[:3])
             self.assertEqual([r["title"] for r in window.store.planned_tasks(project_id=identity, project_root=root)], titles)
@@ -186,6 +184,6 @@ class ProjectAIOrderingTests(unittest.TestCase):
         self.assertIn("迁入后修改", ai_path.read_text(encoding="utf-8"))
         # The project overview merges its SQLite read model; Markdown is only imported explicitly.
         snapshot = overview_snapshot("", "", [])
-        merged = project_checklist_snapshot(snapshot, page.linked_project_tasks(page.selected()))["checklist"]["ai_tasks"]
+        merged = project_checklist_snapshot(snapshot, page.linked_project_tasks(page.selected()))["checklist"]["tasks"]
         self.assertEqual([r["text"] for r in merged], titles)
         (evidence / "33-task-orders.json").write_text(json.dumps(stages, ensure_ascii=False, indent=2), encoding="utf-8")

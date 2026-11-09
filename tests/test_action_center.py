@@ -80,7 +80,7 @@ class ActionCenterTests(unittest.TestCase):
         self.center.save_action({"title": "根目录相同行动", "project_id": "P-one", "project_root": root})
         self.center.save_action({"title": "旧行缺根行动", "project_id": "P-one", "project_root": ""})
         self.center.save_action({"title": "别的项目行动", "project_id": "P-two", "project_root": root})
-        self.store.add_planned_task({"title": "项目 AI 任务", "source": "ai",
+        self.center.save_project_task({"title": "项目 AI 任务", "source": "ai",
                                      "project_id": "P-one", "project_root": root})
         self.center.save_plan({"title": "根目录相同计划", "project_id": "P-one", "project_root": root})
         self.center.save_plan({"title": "旧行缺根计划", "project_id": "P-one", "project_root": None})
@@ -104,10 +104,10 @@ class ActionCenterTests(unittest.TestCase):
             self.center.save_project_task({**original, "title": "过期覆盖"}, original["id"], expected=original)
         self.assertEqual(self.store.planned_task(original["id"])["title"], "已更新")
 
-        completed = self.center.set_ai_project_task_status(original["id"], "done", expected=edited)
+        completed = self.center.set_project_task_status(original["id"], "done", expected=edited)
         self.assertEqual(completed["status"], "done")
-        with self.assertRaisesRegex(UserError, "AI 项目任务已变化"):
-            self.center.set_ai_project_task_status(original["id"], "planned", expected=edited)
+        with self.assertRaisesRegex(UserError, "任务已被其他操作修改"):
+            self.center.set_project_task_status(original["id"], "planned", expected=edited)
         self.assertEqual(self.store.planned_task(original["id"])["status"], "done")
 
     def test_project_task_delete_checks_selected_database_version(self):
@@ -193,7 +193,7 @@ class ActionCenterTests(unittest.TestCase):
         for title, ref in (("明确目标与验收条件", "legacy:project:root:P-1:manual:task:x"),
                            ("用户要求恢复时确认范围与真源", "project-doc:root:P-2:manual:x")):
             self.store.add_planned_task({"title": title, "due_date": self.day.isoformat()}, ref)
-        self.store.add_planned_task({"title": "Agent 工作", "source": "ai"})
+        self.center.save_project_task({"title": "Agent 工作", "source": "ai"})
         self.assertEqual(self.center.actions(), [])
         self.assertEqual(self.center.actions("today", day=self.day), [])
         self.assertEqual(len(self.store.planned_tasks()), 3)

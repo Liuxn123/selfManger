@@ -738,7 +738,7 @@ class ActionPage(QWidget):
                                self.review_subtitle() if self.view == "review" else
                                "没有日期也可以先保存，确定后再补充安排" if self.view == "plans" else
                                "按周期规则每日出现，完成后记录当日打卡" if self.view == "recurring" else
-                               "选择项目，查看关联计划与手动任务" if self.view == "project-plans" else
+                               "选择项目，查看关联计划与任务" if self.view == "project-plans" else
                                f"{done}/{len(self.rows)} 项行动完成"))
         self.quick_input.setPlaceholderText(
             "添加今天要做的事…" if self.view == "today" and self.day == date.today() else
@@ -819,7 +819,7 @@ class ActionPage(QWidget):
                 self.project_records_list.addItem(entry)
                 install_project_schedule_row(self, entry, row, names)
                 displayed_records.append(row)
-        self.project_records_title.setText(f"关联行动 / 手动任务 · {len(displayed_records)}")
+        self.project_records_title.setText(f"关联行动 / 任务 · {len(displayed_records)}")
         self.project_records_section.setVisible(self.view == "project-plans" and bool(displayed_records))
         self.project_records_list.setFixedHeight(max(0, len(displayed_records) * 110 + 4))
         if quick_mode:
@@ -850,7 +850,7 @@ class ActionPage(QWidget):
         self.empty_create.setText("清空筛选" if filtered else add_titles.get(self.view, "新建计划"))
         self.empty_create.setVisible(filtered or not parallel_plan_entries)
         if self.view == "project-plans":
-            self.module_summary.set_values((("关联计划", len(displayed_plans)), ("手动任务", len(displayed_records)),
+            self.module_summary.set_values((("关联计划", len(displayed_plans)), ("任务", len(displayed_records)),
                 ("已完成任务", sum(row["done"] for row in displayed_records))))
         elif self.view == "plans":
             self.module_summary.set_values((("当前计划", len(displayed_plans)),
@@ -1010,7 +1010,7 @@ class ActionPage(QWidget):
             if on_saved:
                 on_saved()
             self.notify_saved()
-        identity = self.window.submit(None, "修改手动任务状态", operation, saved, persist_result=False)
+        identity = self.window.submit(None, "修改任务状态", operation, saved, persist_result=False)
         def released():
             try:
                 combo.setEnabled(True)
@@ -1032,11 +1032,10 @@ class ActionPage(QWidget):
         from .library import TextReportDialog
         names = {project["id"]: project["name"] for project in self.projects}
         report = {"项目": names.get(row["project_id"], row["project_id"]), "名称": row["title"],
-            "来源": "AI 规划" if row["source"] == "ai" else "项目任务文档",
+            "类别": "任务",
             "状态": "已完成" if row["done"] else "进行中" if row["status"] == "active" else "待完成",
             "日期": row.get("due_date") or "未设置", "备注": row.get("notes", ""),
-            "说明": ("与项目管理共用原记录；AI 执行状态继续在项目管理维护。" if row["source"] == "ai" else
-                     "与项目管理共用原记录；可在项目计划列表直接修改手动任务状态。")}
+            "说明": "与项目管理共用原记录；可直接修改任务状态。"}
         dialog = TextReportDialog(self.window, "项目安排", {"note": report.pop("说明"),
             "text": "\n\n".join(key + "：" + str(value) for key, value in report.items())})
         dialog.exec()

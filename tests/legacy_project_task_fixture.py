@@ -5,11 +5,12 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from uuid import uuid4
 
-from .domain import UserError
-from .project_workspaces import ProjectWorkspace, lifecycle_state
-from .project_task_transactions import project_task_transaction
-from .storage import Store
+from selfManger.domain import UserError
+from selfManger.project_workspaces import ProjectWorkspace, lifecycle_state
+from selfManger.project_task_transactions import project_task_transaction
+from selfManger.storage import Store
 
 
 SOURCES = {
@@ -261,7 +262,7 @@ def import_legacy_project_task_documents(store: Store, workspace: ProjectWorkspa
                     store._validate_planned_task(row)
                 except UserError as exc:
                     raise UserError(f"{relative} · {row['title']}：{exc}（类型：{row.get('kind')!r}）") from exc
-                store.add_planned_task(row)
+                store.add_planned_task(row, source_ref="project-doc:fixture:" + uuid4().hex)
                 imported += 1
         for source, (relative, _title) in SOURCES.items():
             path = workspace.path(project["path"] + "/" + relative)

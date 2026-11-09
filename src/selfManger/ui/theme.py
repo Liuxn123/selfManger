@@ -226,8 +226,6 @@ QFrame#ProjectOverviewCard { background: #ffffff; border: 1px solid #e8edf5; bor
 QWidget#ProjectOverview QFrame#ProjectInfoField { background: #f7f9fd; border: 1px solid #e8edf5; border-radius: 9px; }
 QWidget#ProjectOverview QLabel#ProjectInfoLabel { color: #71809e; font-size: 10px; }
 QWidget#ProjectOverview QLabel#ProjectInfoValue { color: #172b52; font-size: 12px; font-weight: 600; }
-QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="ai"] { color: #6849a8; font-weight: 700; }
-QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="manual"] { color: #277454; font-weight: 700; }
 QWidget#ProjectOverview QLabel#ProjectTaskEmpty { color: #8592ac; font-size: 10px; }
 QWidget#ProjectOverview QLabel#ProjectTaskText { color: #27334f; font-size: 12px; padding: 2px 1px; }
 QWidget#ProjectOverview QLabel#ProjectTaskMore { color: #71809e; font-size: 10px; padding-left: 17px; }

@@ -1,3 +1,4 @@
+from uuid import uuid4
 """One-time project task migration and SQLite mutation behavior."""
 from pathlib import Path
 import threading
@@ -5,7 +6,7 @@ import unittest
 
 from tests.support import TestDirectory
 from selfManger.domain import UserError
-from selfManger.project_task_documents import (
+from tests.legacy_project_task_fixture import (
     END, _block, _parse_rows, _render, preview_legacy_project_task_import,
     import_legacy_project_task_documents,
 )
@@ -39,7 +40,7 @@ class ProjectTaskTransactionTests(unittest.TestCase):
         existing = self.store.add_planned_task({
             "title": "数据库标题", "source": "ai", "project_id": self.identity,
             "project_root": str(self.workspace.root),
-        })
+        }, source_ref="project-doc:fixture:" + uuid4().hex)
         self.write_rows([
             {**existing, "title": "旧文档冲突值"},
             {"id": "new", "title": "仅旧文档中的任务", "kind": "task", "status": "planned", "notes": "迁移备注"},
@@ -81,7 +82,7 @@ class ProjectTaskTransactionTests(unittest.TestCase):
         task = self.store.add_planned_task({
             "title": "数据库任务", "source": "ai", "project_id": self.identity,
             "project_root": str(self.workspace.root),
-        })
+        }, source_ref="project-doc:fixture:" + uuid4().hex)
         changed = self.path.read_text(encoding="utf-8") + "\n用户历史说明\n"
         self.path.write_text(changed, encoding="utf-8")
         updated = self.store.update_planned_task(task["id"], {**task, "title": "数据库编辑"})

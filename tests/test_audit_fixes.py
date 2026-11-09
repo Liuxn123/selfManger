@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from selfManger.action_center import ActionCenter
 from selfManger.domain import Cancelled, UserError
-from selfManger.project_task_documents import END, import_legacy_project_task_documents
+from tests.legacy_project_task_fixture import END, import_legacy_project_task_documents
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext, run_process
 from selfManger.storage import Store
@@ -141,7 +141,7 @@ class AuditDataTests(unittest.TestCase):
         path = Path(project["directory"]) / "agent/TASKS-MANUAL.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         row = "| new | same title | planned | - | - | task | - | - | - |\n"
-        from selfManger.project_task_documents import START, HEADER
+        from tests.legacy_project_task_fixture import START, HEADER
         path.write_text(START + "\n" + HEADER + "\n" + row * 2 + END + "\n", encoding="utf-8")
         source_before = path.read_bytes()
         self.assertEqual(import_legacy_project_task_documents(self.store, workspace, project["project_id"])["imported"], 2)

@@ -1,3 +1,4 @@
+from uuid import uuid4
 """Compact project summaries and archive restrictions use the real isolated UI."""
 import unittest
 from unittest.mock import patch
@@ -26,7 +27,7 @@ class ProjectCompactTests(unittest.TestCase):
         for n in range(5):
             window.store.add_planned_task({'title': titles[n], 'source': 'ai',
                 'project_id': identity, 'project_root': str(workspace.root),
-                'status': 'done' if n == 0 else 'active' if n == 1 else 'planned'})
+                'status': 'done' if n == 0 else 'active' if n == 1 else 'planned'}, source_ref="project-doc:fixture:" + uuid4().hex)
         workspace.create_milestones_document(identity, TaskContext())
         workspace.set_project_info(identity, {"owner": "项目负责人", "priority": "medium", "end_date": "2026-11-30"},
                                    TaskContext(), description="构建轻量、可靠的个人文件管理工具。围绕文件同步、冲突处理与离线恢复，先完成桌面端核心流程，再逐步完善使用体验。")
@@ -50,7 +51,7 @@ class ProjectCompactTests(unittest.TestCase):
         page.project_details_button.click()
         page.overview.task_shortcut.click()
         self.assertIs(page.documents.currentWidget(), page.task_page)
-        self.assertEqual(page.task_lists['ai'].count(), 5)
+        self.assertEqual(page.task_lists["tasks"].count(), 5)
         page.documents.setCurrentWidget(page.overview)
         browse = next(b for b in page.overview.documents_card.findChildren(QPushButton) if b.text() == '浏览资料 →')
         browse.click()
@@ -79,7 +80,7 @@ class ProjectCompactTests(unittest.TestCase):
         self.assertTrue(page.edit_project_info_button.isHidden())
         self.assertFalse(page.archive_button.isHidden())
         self.assertFalse(page.upload_project_material_button.isEnabled())
-        checks = [c for c in page.overview.ai_tasks_card.findChildren(QCheckBox) if not c.isHidden()]
+        checks = [c for c in page.overview.tasks_card.findChildren(QCheckBox) if not c.isHidden()]
         self.assertEqual(len(checks), 3)
         self.assertTrue(all(not c.isEnabled() for c in checks))
         browse.click()
@@ -98,7 +99,7 @@ class ProjectCompactTests(unittest.TestCase):
         self.settle(window)
         self.assertTrue(page.edit_project_info_button.isEnabled())
         self.assertTrue(page.upload_project_material_button.isEnabled())
-        self.assertTrue(all(c.isEnabled() for c in page.overview.ai_tasks_card.findChildren(QCheckBox) if not c.isHidden()))
+        self.assertTrue(all(c.isEnabled() for c in page.overview.tasks_card.findChildren(QCheckBox) if not c.isHidden()))
 
     def test_edit_info_upload_and_open_summary_material(self):
         window, page, workspace, identity = self.seed()
@@ -125,3 +126,38 @@ class ProjectCompactTests(unittest.TestCase):
                           if b.text() == '打开 →' and not b.isHidden())
             button.click()
             opened.assert_called_once_with('文档/说明.md')
+
+    def test_empty_tasks_and_long_chinese_previews(self):
+        from selfManger.ui.project_widgets import PreviewLabel
+        from PySide6.QtWidgets import QLabel
+        setup_theme(self.app)
+        window, page, workspace, identity = self.seed()
+        workspace.create_milestones_document(identity, TaskContext())
+        directory = workspace.path(workspace.project(identity)['path'])
+        milestone = "完成项目核心流程、梳理复杂边界与验收条件，并形成可重复执行的验证记录，覆盖离线恢复、冲突处理和资料同步等真实使用场景。"
+        milestone_path = directory / 'agent/MILESTONES.md'
+        milestone_path.write_text('# 里程碑\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n' + ''.join(
+            f'| {state} | {milestone} | 待定 |\n' for state in ('已完成', '已完成', '待开始')), encoding='utf-8')
+        original = milestone_path.read_bytes()
+        (directory / 'agent/HANDOFF.md').write_text('## 2026-11-09 — 项目使用体验优化记录\n' + milestone * 4 + '\n\n## 2026-11-08 — 讨论后续优化方向\n' + milestone * 3, encoding='utf-8')
+        materials = directory / '文档'
+        materials.mkdir(exist_ok=True)
+        for name in ('项目介绍与阶段评估_2026-11-05.md', '项目经历候选与技术亮点_2026-11-02.md', '项目面试拷打手册_2026-11-04.md'):
+            (materials / name).write_text('# 合成资料', encoding='utf-8')
+        page.refresh()
+        self.settle(window)
+        for theme in ('light', 'dark'):
+            apply_theme(self.app, theme)
+            window.resize(1380, 850)
+            self.app.processEvents()
+            self.assertFalse(any(v.isVisible() for v in page.overview.summary_card.findChildren(QLabel, 'ProjectOverviewValue')))
+            self.assertIn('添加任务', page.overview.task_shortcut.text())
+            previews = page.overview.milestones_card.findChildren(PreviewLabel)
+            self.assertEqual(len([v for v in previews if not v.isHidden()]), 3)
+            for view in previews:
+                if not view.isHidden():
+                    self.assertEqual(view.toolTip(), milestone)
+                    self.assertLessEqual(view.text().count('\n'), 1)
+                    self.assertTrue(view.text().replace('\n', '') == milestone or view.text().endswith('…'))
+            self.assertTrue(window.grab().save(str(evidence_root() / f'project-empty-long-{theme}.png')))
+        self.assertEqual(milestone_path.read_bytes(), original)

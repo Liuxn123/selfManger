@@ -36,10 +36,10 @@ def _cell(value) -> str:
 
 def _body(rows: list[dict], generated_at: str) -> str:
     lines = [f"快照生成时间：{generated_at}", "", "此文件由主 SQLite 单向生成，仅用于项目内查看和备份。请在 selfManger 中编辑任务；个人计划与待办不复制到这里。", "",
-             "| ID | 任务 | 来源 | 状态 | 日期 | 优先级 | 类型 | 目标 ID | 备注 | 完成记录 |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+             "| ID | 任务 | 状态 | 日期 | 优先级 | 类型 | 目标 ID | 备注 | 完成记录 |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for row in rows:
-        values = [row.get("id"), row.get("title"), "AI" if row.get("source") == "ai" else "项目",
+        values = [row.get("id"), row.get("title"),
                   row.get("status"), row.get("due_date"), row.get("priority"), row.get("kind"),
                   row.get("goal_id"), row.get("notes"), row.get("completion_note")]
         lines.append("| " + " | ".join(_cell(value) for value in values) + " |")

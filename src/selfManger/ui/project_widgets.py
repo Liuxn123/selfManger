@@ -15,6 +15,44 @@ from .components import nav_icon
 from .design import tokens, ui_color
 from .today_widgets import Metric, TodayDelegate, COLORS, ROW_DATA, label, link
 
+class PreviewLabel(QLabel):
+    """Bound overview prose to two lines, retaining the original in a tooltip."""
+    def __init__(self, text, name="TodayMuted", lines=2):
+        super().__init__()
+        self.original_text = str(text)
+        self.lines = lines
+        self.setObjectName(name)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setToolTip(self.original_text)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._fit_text()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_text()
+
+    def _fit_text(self):
+        remaining = re.sub(r"\s+", " ", self.original_text).strip()
+        metrics = self.fontMetrics()
+        width = max(1, self.contentsRect().width())
+        output = []
+        for index in range(self.lines):
+            if index == self.lines - 1 or metrics.horizontalAdvance(remaining) <= width:
+                output.append(metrics.elidedText(remaining, Qt.TextElideMode.ElideRight, width))
+                break
+            low, high = 1, len(remaining)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if metrics.horizontalAdvance(remaining[:middle]) <= width:
+                    low = middle
+                else:
+                    high = middle - 1
+            output.append(remaining[:low])
+            remaining = remaining[low:]
+        self.setText("\n".join(output))
+        self.setFixedHeight(metrics.lineSpacing() * len(output) + 4)
+
+
 class ProjectCardDelegate(TodayDelegate):
     def __init__(self, parent):
         super().__init__(parent, "project")
@@ -113,7 +151,7 @@ class ProjectHero(QFrame):
         if self.layout():
             height = self.layout().totalHeightForWidth(self.width())
             expanded = not hasattr(self, "description_widget") or not self.description_widget.parentWidget().isHidden()
-            minimum = 190 if expanded else 110
+            minimum = 190 if expanded else 96
             self.setMinimumHeight(max(minimum, height if height >= 0 else self.layout().sizeHint().height()))
 
     def resizeEvent(self, event):
@@ -168,16 +206,19 @@ class ProjectOverview(QWidget):
         root.setSpacing(8)
         self.grid = QGridLayout()
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(32)
+        self.grid.setHorizontalSpacing(24)
         self.grid.setVerticalSpacing(0)
         root.addLayout(self.grid)
         self.main_column = QWidget()
         self.side_column = QWidget()
+        self.side_column.setObjectName("ProjectContextRail")
+        self.side_column.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
         self.main_sections = QVBoxLayout(self.main_column)
         self.side_sections = QVBoxLayout(self.side_column)
         for layout in (self.main_sections, self.side_sections):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(0)
+        self.side_sections.setContentsMargins(16, 0, 16, 0)
         self.brief_card, self.brief_body = self.card("项目说明", 3)
         self.summary_card, self.summary_body = self.card("任务进展", 9)
         self.task_shortcut = link("查看任务 →", open_tasks)
@@ -185,25 +226,15 @@ class ProjectOverview(QWidget):
         self.properties_card, self.properties_body = self.card("项目属性", 3)
         self.milestones_card, self.milestones_body = self.card(
             "里程碑", 15, "查看全部 →", open_milestones)
-        self.ai_tasks_title = label("AI 规划（0）", "TodaySectionTitle")
-        self.ai_tasks_title.setObjectName("ProjectTaskCardTitle")
-        self.ai_tasks_title.setProperty("taskSource", "ai")
-        self.ai_tasks_card, self.ai_tasks_body = self.card(
-            "AI 规划任务", 9, "管理任务 →", open_tasks, title_widget=self.ai_tasks_title)
-        self.ai_tasks_body.setSpacing(3)
-        self.manual_tasks_title = label("手动编写（0）", "TodaySectionTitle")
-        self.manual_tasks_title.setObjectName("ProjectTaskCardTitle")
-        self.manual_tasks_title.setProperty("taskSource", "manual")
-        self.manual_tasks_card, self.manual_tasks_body = self.card(
-            "手动编写任务", 9, "管理行动 →", open_tasks,
-            title_widget=self.manual_tasks_title)
-        self.manual_tasks_body.setSpacing(3)
+        self.tasks_title = label("任务（0）", "TodaySectionTitle")
+        self.tasks_card, self.tasks_body = self.card(
+            "任务", 9, "管理任务 →", open_tasks, title_widget=self.tasks_title)
+        self.tasks_body.setSpacing(6)
         self.materials_title = label("项目资料", "TodaySectionTitle")
         self.documents_card, self.documents_body = self.card(
             "项目资料", 10, "浏览资料 →", self.browse_materials, title_widget=self.materials_title)
         self.activity_card, self.activity_body = self.card("最近动态", 3, "查看全部 →", open_documents)
-        self.ai_tasks_card.has_tasks = False
-        self.manual_tasks_card.has_tasks = False
+        self.tasks_card.has_tasks = False
         self._arrange_cards()
 
     def _arrange_cards(self):
@@ -213,19 +244,18 @@ class ProjectOverview(QWidget):
             self.grid.removeWidget(self.main_column)
             self.grid.removeWidget(self.side_column)
             self.grid.addWidget(self.main_column, 0, 0)
-            self.grid.addWidget(self.side_column, 0 if mode == "wide" else 1, 1 if mode == "wide" else 0)
-            self.grid.setColumnStretch(0, 7)
+            self.grid.addWidget(self.side_column, 0 if mode == "wide" else 1, 1 if mode == "wide" else 0, alignment=Qt.AlignmentFlag.AlignTop)
+            self.grid.setColumnStretch(0, 8)
             self.grid.setColumnStretch(1, 4 if mode == "wide" else 0)
         for layout in (self.main_sections, self.side_sections):
             while layout.count():
                 layout.takeAt(0)
-        for card in (self.brief_card, self.summary_card, self.ai_tasks_card,
-                     self.manual_tasks_card, self.documents_card):
-            show = card not in (self.ai_tasks_card, self.manual_tasks_card) or getattr(card, "has_tasks", False)
+        for card in (self.brief_card, self.summary_card, self.milestones_card, self.tasks_card, self.documents_card):
+            show = card is not self.tasks_card or getattr(card, "has_tasks", False)
             card.setVisible(show)
             if show:
                 self.main_sections.addWidget(card)
-        for card in (self.properties_card, self.milestones_card, self.activity_card):
+        for card in (self.properties_card, self.activity_card):
             self.side_sections.addWidget(card)
         self.main_sections.addStretch(1)
         self.side_sections.addStretch(1)
@@ -268,12 +298,12 @@ class ProjectOverview(QWidget):
         frame.setMinimumWidth(0)
         frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(0, 20, 0, 20)
+        layout.setContentsMargins(0, 18, 0, 18)
         layout.setSpacing(8)
         heading = QHBoxLayout()
         glyph = QLabel()
         tone = {"项目说明": "accent", "任务进展": "accent", "项目属性": "purple",
-                "里程碑": "success", "AI 规划任务": "purple", "手动编写任务": "success",
+                "里程碑": "success", "任务": "accent",
                 "项目资料": "warning", "最近动态": "accent"}.get(title, "accent")
         glyph.setPixmap(nav_icon(icon, tokens()[tone]).pixmap(16, 16))
         heading.addWidget(glyph)
@@ -330,29 +360,33 @@ class ProjectOverview(QWidget):
         brief.setToolTip(description)
         self.brief_body.addWidget(brief)
         self.clear(self.summary_body)
-        counts = QHBoxLayout()
-        for title, value, tone in (("已完成", checklist['done'], "success"),
-                                   ("进行中", checklist['in_progress'], "accent"),
-                                   ("待处理", checklist['total']-checklist['done']-checklist['in_progress'], "warning")):
-            tile = QFrame()
-            tile.setObjectName("ProjectStatusTile")
-            tile.setProperty("tone", tone)
-            block = QVBoxLayout(tile)
-            block.setContentsMargins(12, 9, 12, 9)
-            block.setSpacing(3)
-            number = label(str(value), "ProjectOverviewValue")
-            number.setProperty("tone", tone)
-            block.addWidget(number)
-            block.addWidget(label(title, "TodayMuted"))
-            counts.addWidget(tile, 1)
-        self.summary_body.addLayout(counts)
-        progress = QProgressBar()
-        progress.setObjectName("ProjectProgress")
-        progress.setRange(0, max(1, checklist['total']))
-        progress.setValue(checklist['done'])
-        progress.setTextVisible(False)
-        progress.setFixedHeight(5)
-        self.summary_body.addWidget(progress)
+        if checklist['total']:
+            counts = QHBoxLayout()
+            for title, value, tone in (("已完成", checklist['done'], "success"),
+                                       ("进行中", checklist['in_progress'], "accent"),
+                                       ("待处理", checklist['total']-checklist['done']-checklist['in_progress'], "warning")):
+                tile = QFrame()
+                tile.setObjectName("ProjectStatusTile")
+                tile.setProperty("tone", tone)
+                block = QVBoxLayout(tile)
+                block.setContentsMargins(12, 9, 12, 9)
+                block.setSpacing(3)
+                number = label(str(value), "ProjectOverviewValue")
+                number.setProperty("tone", tone)
+                block.addWidget(number)
+                block.addWidget(label(title, "TodayMuted"))
+                counts.addWidget(tile, 1)
+            self.summary_body.addLayout(counts)
+            progress = QProgressBar()
+            progress.setObjectName("ProjectProgress")
+            progress.setRange(0, max(1, checklist['total']))
+            progress.setValue(checklist['done'])
+            progress.setTextVisible(False)
+            progress.setFixedHeight(5)
+            self.summary_body.addWidget(progress)
+        else:
+            self.empty(self.summary_body, "暂无任务 · 可在任务页添加下一步行动")
+            self.task_shortcut.setText("添加任务 →")
         self.clear(self.properties_body)
         state = {"active": "进行中", "archived": "已归档", "unknown": "待检查"}.get(project.get("state"), "进行中")
         for caption, value in (("状态", state), ("负责人", project_info.get("owner") or "未分配"),
@@ -401,28 +435,22 @@ class ProjectOverview(QWidget):
                         control.blockSignals(False)
                 check.toggled.connect(change_milestone_status)
                 title_row.addWidget(check, 0, Qt.AlignmentFlag.AlignTop)
-                name = label(item["name"], "PlanSummaryItem")
-                name.setWordWrap(True)
+                name = PreviewLabel(item["name"], "ProjectMilestoneTitle")
                 title_row.addWidget(name, 1)
                 details.addLayout(title_row)
                 detail_text = " · ".join(value for value in (item.get("status", ""), item.get("date", "")) if value)
-                if detail_text: details.addWidget(label(detail_text, "TodayMuted"))
+                if detail_text: details.addWidget(label(detail_text, "ProjectRowMeta"))
                 line.addLayout(details, 1)
                 self.milestones_body.addLayout(line)
             self.milestones_body.addStretch(1)
         else:
             self.empty(self.milestones_body, "暂无里程碑，进入里程碑页维护。" if milestones_exists else "尚未设置里程碑。")
-        self.clear(self.ai_tasks_body)
-        self.clear(self.manual_tasks_body)
-        ai_tasks = checklist.get("ai_tasks", [])
-        manual_tasks = checklist.get("manual_tasks", checklist["tasks"])
-        self.ai_tasks_title.setText(f"AI 规划 · {len(ai_tasks)}")
-        self.manual_tasks_title.setText(f"关联行动 · {len(manual_tasks)}")
+        self.clear(self.tasks_body)
+        tasks = checklist["tasks"]
+        self.tasks_title.setText(f"任务 · {len(tasks)}")
         self.can_edit_tasks = project.get("state") not in {"archived", "unknown"}
-        for card, tasks in ((self.ai_tasks_card, ai_tasks), (self.manual_tasks_card, manual_tasks)):
-            card.has_tasks = bool(tasks)
-        self._render_task_group(self.ai_tasks_body, ai_tasks, "暂无 AI 规划任务", "在任务页编辑状态或删除；已完成项可查看完成记录。", "ai")
-        self._render_task_group(self.manual_tasks_body, manual_tasks, "暂无关联行动或手动任务", "在计划与待办中新建行动并关联此项目，日期和完成状态共用同一记录。", "manual")
+        self.tasks_card.has_tasks = bool(tasks)
+        self._render_task_group(self.tasks_body, tasks)
 
         self.clear(self.documents_body)
         material_rows = project_documents or []
@@ -436,7 +464,7 @@ class ProjectOverview(QWidget):
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(0, 7, 0, 7)
             badge = QLabel()
-            badge.setPixmap(nav_icon(10, tokens()["accent"]).pixmap(22, 22))
+            badge.setPixmap(nav_icon(9, tokens()["accent"]).pixmap(20, 20))
             row_layout.addWidget(badge)
             content = QVBoxLayout()
             content.setSpacing(2)
@@ -445,7 +473,7 @@ class ProjectOverview(QWidget):
             name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             name.setToolTip(material["name"] + "\n" + material["detail"])
             content.addWidget(name)
-            detail = label(material["identity"], "ProjectMaterialMeta")
+            detail = label("Markdown 文档" if material["identity"].lower().endswith(".md") else "项目文件", "ProjectMaterialMeta")
             content.addWidget(detail)
             row_layout.addLayout(content, 1)
             open_button = link("打开 →", lambda _=False, value=material: self.open_material(value))
@@ -462,8 +490,10 @@ class ProjectOverview(QWidget):
         if entries:
             for title, detail in entries[:2]:
                 row = QVBoxLayout(); row.setSpacing(1)
-                heading = label(title.strip()[:44], "ProjectActivityTitle"); heading.setWordWrap(True); row.addWidget(heading)
-                body = label(re.sub(r"\s+", " ", detail).strip()[:110] + ("…" if len(detail) > 110 else ""), "TodayMuted"); body.setWordWrap(True); row.addWidget(body)
+                heading = PreviewLabel(title.strip(), "ProjectActivityTitle"); row.addWidget(heading)
+                body = PreviewLabel(detail.strip(), "TodayMuted"); row.addWidget(body)
+                row.setSpacing(5)
+                row.setContentsMargins(0, 0, 0, 12)
                 self.activity_body.addLayout(row)
         else:
             self.empty(self.activity_body, recent)
@@ -473,19 +503,16 @@ class ProjectOverview(QWidget):
         self.activity_body.addStretch(1)
         self._arrange_cards()
 
-    def _render_task_group(self, layout, tasks, empty_text, hint, source):
+    def _render_task_group(self, layout, tasks):
         if not tasks:
-            view = label(empty_text, "ProjectTaskEmpty")
+            view = label("暂无任务", "ProjectTaskEmpty")
             view.setWordWrap(True)
-            view.setToolTip(hint)
             layout.addWidget(view)
             layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             return
         for task in tasks[:3]:
             row = QHBoxLayout(); row.setSpacing(8)
             title = str(task.get("text") or task.get("title") or "（无标题任务）").strip()
-            if task.get("personal"):
-                title = "行动 · " + title
             view = label(title, "ProjectTaskText")
             view.setWordWrap(True)
             view.setMinimumHeight(18)
@@ -496,7 +523,7 @@ class ProjectOverview(QWidget):
             content.addWidget(view)
             done = task.get("status") == "done" or task["done"]
             if done:
-                completion_note = str(task.get("completion_note", "")).strip() if source == "ai" else ""
+                completion_note = str(task.get("completion_note", "")).strip()
                 if completion_note:
                     compact_note = completion_note.replace("\n", " · ")
                     if len(compact_note) > 220:
@@ -511,16 +538,8 @@ class ProjectOverview(QWidget):
             row.setAlignment(content, Qt.AlignmentFlag.AlignTop)
             check = QCheckBox()
             check.setChecked(bool(task["done"]))
-            if source == "ai":
-                can_toggle = bool(task.get("task_id"))
-                check.setEnabled(can_toggle)
-                if task.get("task_id"):
-                    check.setToolTip("手动修改任务完成状态")
-                else:
-                    check.setToolTip("这条规划尚未导入统一任务库，无法修改状态")
-            else:
-                check.setEnabled(bool(task.get("task_id")))
-                check.setToolTip("标记完成状态" if task.get("task_id") else "这条旧清单任务尚未导入统一任务库")
+            check.setEnabled(bool(task.get("task_id")))
+            check.setToolTip("修改任务完成状态" if task.get("task_id") else "请先导入旧任务")
             if not getattr(self, "can_edit_tasks", False):
                 check.setEnabled(False)
                 check.setToolTip("项目只读，请先重新启用或检查项目状态。")

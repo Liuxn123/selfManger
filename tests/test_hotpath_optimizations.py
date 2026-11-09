@@ -12,7 +12,7 @@ from tests.support import TestDirectory
 from tests import test_plan_modules as ui_fixture
 from selfManger.action_center import ActionCenter
 from selfManger.domain import UserError
-from selfManger.project_task_documents import _block, _parse_rows, _render, import_legacy_project_task_documents
+from tests.legacy_project_task_fixture import _block, _parse_rows, _render, import_legacy_project_task_documents
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
 from selfManger.storage import Store

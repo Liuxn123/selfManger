@@ -1,10 +1,11 @@
+from uuid import uuid4
 """Project task behavior after SQLite becomes the only mutable source."""
 from pathlib import Path
 import unittest
 
 from tests.support import TestDirectory
 from selfManger.domain import UserError
-from selfManger.project_task_documents import (
+from tests.legacy_project_task_fixture import (
     _block, _render, preview_legacy_project_task_import, import_legacy_project_task_documents,
 )
 from selfManger.project_workspaces import ProjectWorkspace
@@ -35,11 +36,11 @@ class ProjectTaskSourceTests(unittest.TestCase):
         task = self.store.add_planned_task({
             "title": "数据库中新建", "source": "ai", "project_id": self.identity,
             "project_root": str(self.workspace.root),
-        })
+        }, source_ref="project-doc:fixture:" + uuid4().hex)
         self.assertEqual(self.store.planned_task(task["id"])["title"], "数据库中新建")
         edited = self.store.update_planned_task(task["id"], {**task, "title": "数据库中编辑"})
         self.assertEqual(edited["title"], "数据库中编辑")
-        done = self.store.set_planned_task_status(task["id"], "done", manual_override=True)
+        done = self.store.set_planned_task_status(task["id"], "done")
         self.assertEqual(done["status"], "done")
         self.store.delete_planned_task(task["id"])
         self.assertIsNone(self.store.planned_task(task["id"]))
@@ -49,7 +50,7 @@ class ProjectTaskSourceTests(unittest.TestCase):
         task = self.store.add_planned_task({
             "title": "数据库权威标题", "source": "ai", "project_id": self.identity,
             "project_root": str(self.workspace.root),
-        })
+        }, source_ref="project-doc:fixture:" + uuid4().hex)
         original = self.path.read_text(encoding="utf-8")
         before, _body, after = _block(original)
         old_row = {**task, "title": "文档中的旧标题"}

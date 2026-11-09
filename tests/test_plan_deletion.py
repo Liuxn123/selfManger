@@ -14,7 +14,7 @@ from tests import test_action_center as domain_fixture
 from tests import test_plan_modules as ui_fixture
 from tests import test_project_plan_filter as project_fixture
 from selfManger.domain import UserError
-from selfManger.project_task_documents import import_legacy_project_task_documents
+from tests.legacy_project_task_fixture import import_legacy_project_task_documents
 from selfManger.runtime import TaskContext
 from selfManger.ui.theme import setup_theme, apply_theme
 from selfManger.ui.plan_dialog import PlanDocumentDialog
@@ -141,7 +141,7 @@ class PlanDeletionUITests(unittest.TestCase):
         self.settle(window)
         self.assertFalse(page.service.project_schedule(workspace.root, projects))  # AI tasks stay in project management.
         source = workspace.path(workspace.project(projects[0])["path"] + "/agent/TASKS-AI.md")
-        from selfManger.project_task_documents import _render
+        from tests.legacy_project_task_fixture import _render
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(_render("ai", [task]), encoding="utf-8")
         import_legacy_project_task_documents(window.store, workspace, projects[0], TaskContext())

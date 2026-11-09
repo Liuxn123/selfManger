@@ -562,15 +562,12 @@ class TodayPage(MarkdownPage):
             title = row.get("title", row.get("text", ""))
             item = QListWidgetItem(title)
             item.setData(Qt.ItemDataRole.UserRole, ("planned", row["planned_task_id"]))
-            if row.get("source") == "ai" and row.get("planned_task_id"):
-                item.setToolTip(title + "\nAI 规划任务请在项目概览中交给 Agent 执行。")
-            else:
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Checked if row.get("done") else Qt.CheckState.Unchecked)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if row.get("done") else Qt.CheckState.Unchecked)
             item.setData(ROW_DATA, row)
             if row.get("overdue_origin"):
                 item.setToolTip(title + "\n遗留任务 · 原计划 " + row["overdue_origin"])
-            elif row.get("source") != "ai":
+            else:
                 item.setToolTip(title)
             context = [row.get("plan_title"), row.get("project_id")]
             if row.get("repeat"):

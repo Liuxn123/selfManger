@@ -44,7 +44,7 @@ def overview_snapshot(status, handoff, summaries):
         if re.match(r"^\s*[-*+]\s+(?:\*\*)?(?:阻塞(?:/待决定)?|风险|待确认|待决策)[：:]", line):
             risks.append(line.strip())
     entries = [(title, body) for title, body in sections(handoff) if re.search(r"\d{4}-\d{2}-\d{2}", title)]
-    checklist = {"tasks": [], "ai_tasks": [], "manual_tasks": [], "total": 0,
+    checklist = {"tasks": [], "total": 0,
                  "done": 0, "in_progress": 0, "pending": 0, "overdue": 0, "progress": 0}
     latest_summary = summaries[-1] if summaries else ""
     brief = [(title, body) for title, body in sections(latest_summary, 3)
