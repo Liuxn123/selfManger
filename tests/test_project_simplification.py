@@ -55,27 +55,23 @@ class ProjectSimplificationTests(unittest.TestCase):
             self.assertEqual(QApplication.clipboard().text(), text)
             dialog.close()
 
-    def test_dynamic_card_spans_right_column_and_info_card_is_absent(self):
+    def test_overview_hides_empty_task_cards_and_keeps_activity(self):
         window = self.make_window()
         overview = window.project_page.overview
-        index = overview.grid.indexOf(overview.activity_card)
-        self.assertEqual(overview.grid.getItemPosition(index), (0, 2, 3, 1))
         self.assertFalse(hasattr(overview, "info_card"))
         snapshot = overview_snapshot("# 状态", "## 2026-10-22 — 验证\n真实动态正文", [])
         overview.set_data(snapshot, {"directory": str(self.root), "state": "active"}, {}, [], [])
+        self.assertTrue(overview.ai_tasks_card.isHidden())
+        self.assertTrue(overview.manual_tasks_card.isHidden())
+        self.assertGreaterEqual(overview.grid.indexOf(overview.activity_card), 0)
         self.assertIn("真实动态正文", " ".join(label.text() for label in overview.findChildren(QLabel)))
 
-    def test_wizard_filter_keeps_selected_resources_and_custom_rules(self):
+    def test_wizard_keeps_custom_rules_without_retired_knowledge_picker(self):
         window = self.make_window()
-        dialog = ProjectDialog(None)
+        dialog = ProjectDialog(window.project_page)
         panel = dialog.initialization_panel
         panel.rules.setPlainText("## 我的规范\n保留这一段")
-        panel._add_resource(panel.knowledge_list, {"id": "fixture", "name": "测试资料", "path": str(self.root / "fixture.md")})
-        item = panel.knowledge_list.item(panel.knowledge_list.count() - 1)
-        item.setCheckState(Qt.CheckState.Checked)
-        panel.search.setText("无匹配")
-        self.assertTrue(item.isHidden())
-        self.assertEqual(item.checkState(), Qt.CheckState.Checked)
+        self.assertFalse(hasattr(panel, "knowledge_list"))
         panel.setCurrentIndex(1)
         self.assertIn("保留这一段", panel.rules.toPlainText())
         dialog.reject()
@@ -87,7 +83,7 @@ class ProjectSimplificationTests(unittest.TestCase):
         setup_theme(self.app)
         output = evidence_root()
         with timer.measure("construction"):
-            dialog = ProjectDialog(None)
+            dialog = ProjectDialog(window.project_page)
         dialog.name.setText("示例项目")
         dialog.goal.setPlainText("交付可验证结果")
         with timer.measure("construction"):

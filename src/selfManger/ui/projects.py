@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget, QL
     QComboBox, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QSplitter, QTextBrowser, QDialog, QDialogButtonBox, QFormLayout, QTextEdit, QCheckBox,
     QFileDialog, QMessageBox, QInputDialog, QListWidget, QListWidgetItem, QToolButton,
-    QFrame, QSizePolicy, QScrollArea, QTreeWidget, QTreeWidgetItem, QApplication, QGridLayout)
+    QFrame, QSizePolicy, QScrollArea, QTreeWidget, QTreeWidgetItem, QApplication, QGridLayout, QMenu)
 
 from ..domain import Resource, UserError
 from ..action_center import ActionCenter, is_personal_action
@@ -627,6 +627,9 @@ class ProjectPage(QWidget):
         self.edit_project_info_button.clicked.connect(self.edit_project_info)
         hero_heading.addWidget(self.edit_project_info_button, 0, Qt.AlignmentFlag.AlignTop)
         hero_layout.addLayout(hero_heading)
+        self.project_readonly_hint = label("", "TodayMuted")
+        self.project_readonly_hint.setWordWrap(True)
+        hero_layout.addWidget(self.project_readonly_hint)
         self.hero_body = QWidget()
         self.hero_body.setObjectName("ProjectHeroBody")
         self.hero_body_layout = QGridLayout(self.hero_body)
@@ -678,9 +681,29 @@ class ProjectPage(QWidget):
         self.project_meta.setWordWrap(True)
         self.project_meta.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         hero_layout.addWidget(self.project_meta)
+        self.project_details_button = QToolButton()
+        self.project_details_button.setText("展开详情")
+        self.project_details_button.setCheckable(True)
+        self.hero_body.hide()
+        self.project_meta.hide()
+        def show_details(checked):
+            self.hero_body.setVisible(checked)
+            self.project_meta.setVisible(checked)
+            self.project_details_button.setText("收起详情" if checked else "展开详情")
+            self.hero.fit()
+        self.project_details_button.toggled.connect(show_details)
         hero_actions = FlowLayout()
+        self.project_more_button = QToolButton()
+        self.project_more_button.setText("更多")
+        self.project_more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.project_more_button)
+        self.archive_project_action = menu.addAction("归档项目", self.move_project)
+        self.delete_project_action = menu.addAction("删除项目", self.delete_project)
+        self.project_more_button.setMenu(menu)
+        self.delete_project_button.setParent(hero)
+        self.delete_project_button.hide()
         for action in (self.open_project_button, self.obsidian_button,
-                       self.archive_button, self.delete_project_button):
+                       self.project_details_button, self.archive_button, self.project_more_button):
             hero_actions.addWidget(action)
         hero_layout.addLayout(hero_actions)
         hero.body_grid = self.hero_body_layout
@@ -712,7 +735,7 @@ class ProjectPage(QWidget):
             self.views.append(view)
 
         self.overview = ProjectOverview(
-            self.create_shared_task,
+            lambda: self.documents.setCurrentWidget(self.task_page),
             self.edit_project_info,
             self.show_project_activity,
             lambda: self.documents.setCurrentWidget(self.milestones_page),
@@ -720,6 +743,7 @@ class ProjectPage(QWidget):
             self.set_milestone_status,
             self.open_project_document,
             self.upload_project_document,
+            lambda: self.documents.setCurrentWidget(self.project_material_page),
         )
         self.documents.addTab(self.overview, "概览")
         self._build_task_page()
@@ -904,6 +928,7 @@ class ProjectPage(QWidget):
 
     def _build_materials_page(self):
         project_material_page = QWidget()
+        self.project_material_page = project_material_page
         material_layout = QVBoxLayout(project_material_page)
         material_layout.setContentsMargins(16, 14, 16, 14)
         material_layout.setSpacing(10)
@@ -950,7 +975,7 @@ class ProjectPage(QWidget):
         self.project_material_rows = []
         self.project_material_directory = ""
         self.project_material_preview_version = 0
-        self.documents.addTab(project_material_page, "文档")
+        self.documents.addTab(project_material_page, "资料")
 
     def _build_notes_page(self):
         notes_page = QWidget()
@@ -1698,6 +1723,11 @@ class ProjectPage(QWidget):
         archived = bool(item and item["state"] == "archived")
         state_valid = bool(item and item.get("state") != "unknown")
         self.edit_project_info_button.setEnabled(enabled and not archived)
+        self.edit_project_info_button.setVisible(not archived)
+        self.project_readonly_hint.setVisible(archived or bool(item and not state_valid))
+        self.project_readonly_hint.setText(
+            "此项目已归档，当前为只读浏览。要编辑信息、新建任务或添加资料，请点击“重新启用”。"
+            if archived else "项目状态待检查，请检查项目目录与 STATUS.md 后刷新。")
         self.project_prompt_button.setEnabled(enabled and not archived and state_valid)
         if hasattr(self, "ensure_agent_framework_button"):
             self.ensure_agent_framework_button.setEnabled(enabled and not archived and state_valid)
@@ -1759,6 +1789,13 @@ class ProjectPage(QWidget):
         self.open_project_button.setEnabled(enabled)
         self.archive_button.setEnabled(enabled and state_valid)
         self.archive_button.setText("重新启用" if archived else "归档项目")
+        self.archive_button.setVisible(archived)
+        self.archive_project_action.setEnabled(enabled and state_valid)
+        self.archive_project_action.setText("重新启用" if archived else "归档项目")
+        self.delete_project_action.setEnabled(enabled and state_valid and archived)
+        self.delete_project_action.setVisible(archived)
+        self.project_more_button.setEnabled(enabled)
+        self.project_details_button.setEnabled(enabled)
         self.archive_button.setToolTip(
             "只有有效的项目 STATUS.md 才能归档或重新启用。" +
             ("\n" + str(item.get("error", "请修复项目目录或登记路径后刷新。"))

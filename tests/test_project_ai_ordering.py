@@ -152,7 +152,7 @@ class ProjectAIOrderingTests(unittest.TestCase):
             listed = [listing.item(i).data(Qt.ItemDataRole.UserRole)["title"] for i in range(listing.count())]
             overview = [label.text() for label in page.overview.ai_tasks_card.findChildren(QLabel, "ProjectTaskText")]
             self.assertEqual(listed, titles)
-            self.assertEqual(overview, titles)
+            self.assertEqual(overview, titles[:3])
             self.assertEqual([r["title"] for r in window.store.planned_tasks(project_id=identity, project_root=root)], titles)
             stages[stage] = {"overview": overview, "list": listed}
         verify("import")

@@ -373,16 +373,8 @@ class ProjectTaskInteractionTests(unittest.TestCase):
             warning.assert_not_called()
             dialog.deleteLater()
 
-    def test_unreadable_project_git_scan_does_not_look_like_no_repository(self):
-        root = self.root / "git-scan"
-        root.mkdir(parents=True)
-
-        def inaccessible(path, onerror):
-            onerror(PermissionError("synthetic inaccessible child"))
-            return iter(())
-
-        with patch("selfManger.ui.projects.os.walk", side_effect=inaccessible):
-            self.assertIsNone(projects.project_git_repositories(root))
+    def test_retired_project_git_scan_is_not_exposed_by_ui(self):
+        self.assertFalse(hasattr(projects, "project_git_repositories"))
 
 
 if __name__ == "__main__":
