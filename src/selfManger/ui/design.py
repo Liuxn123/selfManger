@@ -488,4 +488,36 @@ QWidget#ActionPage QWidget#MarkdownMetadata { background: @soft@; border: none; 
 QWidget#ActionPage QLabel#MarkdownHeaderNumbers { color: @muted@; font-size: 13px; background: transparent; }
 QWidget#ActionPage QLabel#MarkdownHeaderText { color: @secondary@; font-size: 13px; background: transparent; }
 
+/* Project workspace: quiet header, document canvas and secondary properties. */
+QWidget#ProjectDetail, QScrollArea#ProjectDetailScroll, QScrollArea#ProjectDetailScroll > QWidget > QWidget { background: @surface@; border: none; }
+QFrame#ProjectHero { background: @surface@; border: none; border-radius: 0px; }
+QWidget#ProjectPage QTabWidget#ProjectTabs::pane { border: none; background: @surface@; }
+QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar::tab { background: transparent; color: @muted@; border: none; border-bottom: 2px solid transparent; border-radius: 0px; padding: 12px 14px; }
+QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar::tab:selected { color: @text@; border-bottom: 2px solid @accent@; font-weight: 600; }
+QWidget#ProjectOverview QFrame#ProjectOverviewCard { background: transparent; border: none; border-top: 1px solid @border@; border-radius: 0px; }
+QWidget#ProjectOverview QLabel#TodaySectionTitle, QWidget#ProjectOverview QLabel#ProjectTaskCardTitle { font-size: 13px; color: @text@; font-weight: 650; }
+QWidget#ProjectOverview QLabel#TodayMuted { font-size: 12px; color: @muted@; }
+QWidget#ProjectOverview QLabel#ProjectPropertyValue { font-size: 12px; color: @secondary@; }
+QWidget#ProjectOverview QLabel#ProjectActivityTitle { font-size: 12px; color: @secondary@; font-weight: 600; }
+QWidget#ProjectOverview QFrame#ProjectMaterialRow { background: transparent; border: none; border-radius: 0px; }
+QWidget#ProjectOverview QPushButton#ProjectMaterialName { font-size: 12px; font-weight: 500; }
+QWidget#ProjectOverview QLabel#ProjectMaterialMeta { font-size: 10px; }
+QWidget#ProjectOverview QProgressBar#ProjectProgress { background: @border@; border: none; border-radius: 2px; }
+QWidget#ProjectOverview QProgressBar#ProjectProgress::chunk { background: @accent@; border-radius: 2px; }
+QWidget#ProjectPage QFrame#ProjectHero QPushButton { min-height: 20px; padding: 5px 10px; font-size: 12px; }
+QWidget#ProjectPage QFrame#ProjectHero QToolButton { min-height: 20px; padding: 5px 10px; font-size: 12px; }
+QLabel#ProjectName { font-size: 23px; }
+QLabel#ProjectIcon { background: @accent_soft@; border-radius: 9px; }
+QFrame#ProjectSidebar { border: none; border-radius: 0px; }
+
+QWidget#ProjectOverview { background: @surface@; }
+QWidget#ProjectOverview QWidget { background: transparent; }
+QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="ai"], QWidget#ProjectOverview QLabel#ProjectTaskCardTitle[taskSource="manual"] { color: @text@; }
+QWidget#ProjectOverview QFrame#ProjectOverviewCard:hover { border-color: @border@; }
+QWidget#ProjectPage QFrame#ProjectHero QPushButton { background: transparent; border-color: @border@; color: @secondary@; }
+QWidget#ProjectPage QFrame#ProjectHero QPushButton:hover { background: @soft@; border-color: @border_strong@; }
+QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar { background: @surface@; }
+QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink, QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink { background: transparent; border: none; color: @muted@; padding-left: 0px; padding-right: 16px; }
+QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink:hover, QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink:hover { color: @accent@; }
+QWidget#ProjectOverview QLabel#ProjectBriefText { font-size: 13px; color: @secondary@; }
 """

@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, QRect, QPoint
-from PySide6.QtGui import QColor, QPainter, QLinearGradient, QPainterPath, QPolygonF, QPen, QPixmap
+from PySide6.QtCore import Qt, QRect
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
     QTextBrowser, QSizePolicy, QStyle, QFrame, QLabel, QPushButton, QGridLayout,
-    QCheckBox, QScrollArea, QDialog, QDialogButtonBox, QListWidget, QListWidgetItem)
+    QCheckBox, QProgressBar, QScrollArea, QDialog, QDialogButtonBox, QListWidget, QListWidgetItem)
 
 from ..project_read_models import (milestone_rows, milestone_snapshot, overview_snapshot,
                                    outside_fences, sections)
@@ -18,40 +18,31 @@ from .today_widgets import Metric, TodayDelegate, COLORS, ROW_DATA, label, link
 class ProjectCardDelegate(TodayDelegate):
     def __init__(self, parent):
         super().__init__(parent, "project")
-        self.row_height = 112
+        self.row_height = 66
 
     def paint(self, painter, option, index):
-        rect = option.rect.adjusted(4, 3, -4, -3)
+        rect = option.rect.adjusted(0, 2, 0, -2)
         data = index.data(ROW_DATA) or {}
         painter.save()
         painter.setClipRect(option.rect)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        painter.setPen(ui_color("accent" if selected else "border"))
-        painter.setBrush(ui_color("accent_soft" if selected else "surface"))
-        painter.drawRoundedRect(rect, 10, 10)
-        color = COLORS[data.get("position", 0) % len(COLORS)]
-        tile = QRect(rect.x() + 12, rect.y() + 25, 38, 38)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(ui_color(color))
-        painter.drawRoundedRect(tile, 10, 10)
-        painter.drawPixmap(tile.x() + 9, tile.y() + 9, nav_icon(3, "#ffffff").pixmap(20, 20))
-        x, width = rect.x() + 61, rect.width() - 72
+        painter.setBrush(ui_color("accent_soft" if selected else "surface"))
+        painter.drawRoundedRect(rect, 7, 7)
+        if selected:
+            painter.setBrush(ui_color("accent"))
+            painter.drawRoundedRect(QRect(rect.x(), rect.y()+12, 3, rect.height()-24), 1, 1)
+        tile = QRect(rect.x()+12, rect.y()+15, 30, 30)
+        painter.setBrush(ui_color("soft"))
+        painter.drawRoundedRect(tile, 6, 6)
+        painter.drawPixmap(tile.x()+7, tile.y()+7, nav_icon(3, tokens()["muted"]).pixmap(16, 16))
+        x, width = tile.right()+10, rect.width()-64
         t = tokens()
-        for dy, text, ink, bold, size in (
-            (7, data.get("id", ""), t["muted"], False, 10),
-            (25, data.get("name", ""), t["text"], True, 14),
-            (47, data.get("summary") or data.get("state_label", ""), color, False, 11)):
-            self.text(painter, QRect(x, rect.y() + dy, width, 20), text, ink, bold, size)
+        self.text(painter, QRect(x, rect.y()+10, width-37, 22), data.get("name", ""), t["text"], True, 13)
         progress = data.get("progress")
         if isinstance(progress, (int, float)) and not isinstance(progress, bool):
-            bar = QRect(x, rect.bottom() - 24, max(20, width - 42), 5)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(ui_color("border"))
-            painter.drawRoundedRect(bar, 3, 3)
-            painter.setBrush(ui_color("#3979ff"))
-            painter.drawRoundedRect(QRect(bar.x(), bar.y(), int(bar.width() * max(0, min(100, progress)) / 100), bar.height()), 3, 3)
-            self.text(painter, QRect(bar.right() + 6, bar.y() - 6, 35, 17), f"{int(progress)}%", t["muted"], False, 9)
-        self.text(painter, QRect(x, rect.bottom() - 17, width, 15), data.get("date_label") or "点击继续工作", tokens()["muted"], False, 9)
+            self.text(painter, QRect(rect.right()-42, rect.y()+13, 37, 18), f"{int(progress)}%", t["muted"], False, 10)
+        self.text(painter, QRect(x, rect.y()+34, width, 18), data.get("id", "") + " · " + data.get("state_label", ""), t["muted"], False, 10)
         painter.restore()
 
 
@@ -102,7 +93,6 @@ class ProjectHero(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = self.rect()
-        t = tokens()
         clip = QPainterPath()
         clip.addRoundedRect(rect, 14, 14)
         painter.setClipPath(clip)
@@ -113,33 +103,8 @@ class ProjectHero(QFrame):
                                                    (scaled.height()-rect.height())//2,
                                                    rect.width(), rect.height()))
             shade = QColor("#f4f8ff"); shade.setAlpha(188); painter.fillRect(rect, shade)
-        gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        gradient.setColorAt(0, QColor(t["hero_start"]))
-        gradient.setColorAt(1, QColor(t["hero_end"]))
         if self._cover.isNull():
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(gradient)
-            painter.drawRoundedRect(rect, 14, 14)
-        else:
-            tint = QColor(t["hero_start"]); tint.setAlpha(72); painter.fillRect(rect, tint)
-        if self.width() < 760:
-            painter.end()
-            super().paintEvent(event)
-            return
-        painter.setPen(Qt.PenStyle.NoPen)
-        ridge = QColor("#6a9fe9"); ridge.setAlpha(48); painter.setBrush(ridge)
-        painter.drawPolygon(QPolygonF([QPoint(rect.right() - 390, rect.bottom()), QPoint(rect.right() - 230, rect.top() + 5),
-                                       QPoint(rect.right() - 140, rect.top() + 75), QPoint(rect.right() - 45, rect.top() + 25),
-                                       QPoint(rect.right() + 10, rect.bottom())]))
-        ridge = QColor("#8bb4ed"); ridge.setAlpha(35); painter.setBrush(ridge)
-        painter.drawPolygon(QPolygonF([QPoint(rect.right() - 280, rect.bottom()), QPoint(rect.right() - 125, rect.top() + 52),
-                                       QPoint(rect.right() - 25, rect.top() + 105), QPoint(rect.right() + 40, rect.top() + 76),
-                                       QPoint(rect.right() + 80, rect.bottom())]))
-        snow = QColor("#ffffff"); snow.setAlpha(185); painter.setBrush(snow)
-        painter.drawPolygon(QPolygonF([QPoint(rect.right()-230, rect.top()+5), QPoint(rect.right()-188, rect.top()+57),
-                                       QPoint(rect.right()-151, rect.top()+35), QPoint(rect.right()-123, rect.top()+68)]))
-        painter.drawPolygon(QPolygonF([QPoint(rect.right()-126, rect.top()+51), QPoint(rect.right()-82, rect.top()+105),
-                                       QPoint(rect.right()-44, rect.top()+85), QPoint(rect.right()-24, rect.top()+114)]))
+            painter.fillRect(rect, ui_color("surface"))
         painter.end()
         super().paintEvent(event)
 
@@ -200,16 +165,23 @@ class ProjectOverview(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
-        shortcuts = QHBoxLayout()
-        self.task_shortcut = link("任务（0） →", open_tasks)
-        shortcuts.addWidget(self.task_shortcut)
-        shortcuts.addStretch(1)
-        shortcuts.addWidget(label("概览仅展示摘要，进入对应页面管理。", "TodayMuted"))
-        root.addLayout(shortcuts)
         self.grid = QGridLayout()
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(9)
+        self.grid.setHorizontalSpacing(32)
+        self.grid.setVerticalSpacing(0)
         root.addLayout(self.grid)
+        self.main_column = QWidget()
+        self.side_column = QWidget()
+        self.main_sections = QVBoxLayout(self.main_column)
+        self.side_sections = QVBoxLayout(self.side_column)
+        for layout in (self.main_sections, self.side_sections):
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+        self.brief_card, self.brief_body = self.card("项目说明", 3)
+        self.summary_card, self.summary_body = self.card("任务进展", 9)
+        self.task_shortcut = link("查看任务 →", open_tasks)
+        self.summary_card.layout().itemAt(0).layout().addWidget(self.task_shortcut)
+        self.properties_card, self.properties_body = self.card("项目属性", 3)
         self.milestones_card, self.milestones_body = self.card(
             "里程碑", 15, "查看全部 →", open_milestones)
         self.ai_tasks_title = label("AI 规划（0）", "TodaySectionTitle")
@@ -234,24 +206,28 @@ class ProjectOverview(QWidget):
         self._arrange_cards()
 
     def _arrange_cards(self):
-        cards = (self.milestones_card, self.ai_tasks_card, self.manual_tasks_card,
-                 self.documents_card, self.activity_card)
-        for card in cards:
-            self.grid.removeWidget(card)
-        for row in range(6):
-            self.grid.setRowStretch(row, 0)
-        columns = 2 if self.width() >= 680 else 1
-        for column in range(3):
-            self.grid.setColumnStretch(column, 1 if column < columns else 0)
-        visible = []
-        for card in cards:
+        mode = "wide" if self.width() >= 720 else "narrow"
+        if getattr(self, "layout_mode", None) != mode:
+            self.layout_mode = mode
+            self.grid.removeWidget(self.main_column)
+            self.grid.removeWidget(self.side_column)
+            self.grid.addWidget(self.main_column, 0, 0)
+            self.grid.addWidget(self.side_column, 0 if mode == "wide" else 1, 1 if mode == "wide" else 0)
+            self.grid.setColumnStretch(0, 7)
+            self.grid.setColumnStretch(1, 4 if mode == "wide" else 0)
+        for layout in (self.main_sections, self.side_sections):
+            while layout.count():
+                layout.takeAt(0)
+        for card in (self.brief_card, self.summary_card, self.ai_tasks_card,
+                     self.manual_tasks_card, self.documents_card):
             show = card not in (self.ai_tasks_card, self.manual_tasks_card) or getattr(card, "has_tasks", False)
             card.setVisible(show)
             if show:
-                visible.append(card)
-        for index, card in enumerate(visible):
-            self.grid.addWidget(card, index // columns, index % columns)
-        self.grid.setRowStretch((len(visible) + columns - 1) // columns, 1)
+                self.main_sections.addWidget(card)
+        for card in (self.properties_card, self.milestones_card, self.activity_card):
+            self.side_sections.addWidget(card)
+        self.main_sections.addStretch(1)
+        self.side_sections.addStretch(1)
 
     def open_material(self, material):
         self.open_document(material["identity"])
@@ -289,14 +265,15 @@ class ProjectOverview(QWidget):
         frame = QFrame()
         frame.setObjectName("ProjectOverviewCard")
         frame.setMinimumWidth(0)
-        frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setContentsMargins(0, 20, 0, 20)
         layout.setSpacing(8)
         heading = QHBoxLayout()
         glyph = QLabel()
         glyph.setPixmap(nav_icon(icon, "#2879f6").pixmap(17, 17))
-        heading.addWidget(glyph)
+        glyph.hide()
+        glyph.setParent(frame)
         heading.addWidget(title_widget or label(title, "TodaySectionTitle"), 1)
         if action:
             button = link(action, callback)
@@ -335,12 +312,45 @@ class ProjectOverview(QWidget):
     def empty(layout, text):
         view = label(text, "TodayMuted")
         view.setWordWrap(True)
+        view.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(view)
 
     def set_data(self, snapshot, project, project_info, agents, milestones=None, milestones_exists=False,
                  project_documents=None, milestones_text=""):
         checklist = snapshot["checklist"]
-        self.task_shortcut.setText(f"任务（{checklist['total']}） →")
+        self.task_shortcut.setText(f"查看全部 {checklist['total']} 项 →")
+        self.clear(self.brief_body)
+        description = str(project.get("description", "")).strip()
+        brief = label(description[:360] + ("…" if len(description) > 360 else "") if description else "添加项目说明，记录目标、范围与预期成果。", "ProjectBriefText")
+        brief.setTextFormat(Qt.TextFormat.PlainText)
+        brief.setWordWrap(True)
+        brief.setToolTip(description)
+        self.brief_body.addWidget(brief)
+        self.clear(self.summary_body)
+        counts = QHBoxLayout()
+        for title, value in (("已完成", checklist['done']), ("进行中", checklist['in_progress']),
+                             ("待处理", checklist['total']-checklist['done']-checklist['in_progress'])):
+            block = QVBoxLayout()
+            block.addWidget(label(str(value), "ProjectOverviewValue"))
+            block.addWidget(label(title, "TodayMuted"))
+            counts.addLayout(block, 1)
+        self.summary_body.addLayout(counts)
+        progress = QProgressBar()
+        progress.setObjectName("ProjectProgress")
+        progress.setRange(0, max(1, checklist['total']))
+        progress.setValue(checklist['done'])
+        progress.setTextVisible(False)
+        progress.setFixedHeight(5)
+        self.summary_body.addWidget(progress)
+        self.clear(self.properties_body)
+        state = {"active": "进行中", "archived": "已归档", "unknown": "待检查"}.get(project.get("state"), "进行中")
+        for caption, value in (("状态", state), ("负责人", project_info.get("owner") or "未分配"),
+                               ("优先级", {"high":"高", "medium":"中", "low":"低"}.get(project_info.get("priority"), "未设置")),
+                               ("计划日期", project_info.get("end_date") or "未设置")):
+            line = QHBoxLayout()
+            line.addWidget(label(caption, "TodayMuted"), 1)
+            line.addWidget(label(value, "ProjectPropertyValue"), 2)
+            self.properties_body.addLayout(line)
         milestone_items = milestones or []
         milestone_stats = milestone_snapshot(milestone_items)
         self.clear(self.milestones_body)
@@ -353,7 +363,7 @@ class ProjectOverview(QWidget):
                 line = QHBoxLayout(); line.setSpacing(8)
                 done = item["status"].casefold() in {"已完成", "完成", "completed", "done"}
                 color = "#16a978" if done else "#2879f6"
-                rail = MilestoneRail(color, index == len(milestone_items) - 1)
+                rail = MilestoneRail(color, index == min(3, len(milestone_items)) - 1)
                 line.addWidget(rail)
                 details = QVBoxLayout(); details.setSpacing(2)
                 title_row = QHBoxLayout(); title_row.setSpacing(5)
@@ -386,13 +396,13 @@ class ProjectOverview(QWidget):
                 self.milestones_body.addLayout(line)
             self.milestones_body.addStretch(1)
         else:
-            self.empty(self.milestones_body, "里程碑由你在 Obsidian 的项目文档中维护。" if milestones_exists else "还没有里程碑文档。创建空白文档后可在 Obsidian 编辑。")
+            self.empty(self.milestones_body, "暂无里程碑，进入里程碑页维护。" if milestones_exists else "尚未设置里程碑。")
         self.clear(self.ai_tasks_body)
         self.clear(self.manual_tasks_body)
         ai_tasks = checklist.get("ai_tasks", [])
         manual_tasks = checklist.get("manual_tasks", checklist["tasks"])
-        self.ai_tasks_title.setText(f"AI 规划（{len(ai_tasks)}）")
-        self.manual_tasks_title.setText(f"关联行动（{len(manual_tasks)}）")
+        self.ai_tasks_title.setText(f"AI 规划 · {len(ai_tasks)}")
+        self.manual_tasks_title.setText(f"关联行动 · {len(manual_tasks)}")
         self.can_edit_tasks = project.get("state") not in {"archived", "unknown"}
         for card, tasks in ((self.ai_tasks_card, ai_tasks), (self.manual_tasks_card, manual_tasks)):
             card.has_tasks = bool(tasks)
@@ -409,9 +419,9 @@ class ProjectOverview(QWidget):
             row = QFrame()
             row.setObjectName("ProjectMaterialRow")
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(8, 5, 9, 5)
+            row_layout.setContentsMargins(0, 7, 0, 7)
             badge = QLabel()
-            badge.setPixmap(nav_icon(10 if material["source"] == "document" else 6, "#2879f6").pixmap(22, 22))
+            badge.setPixmap(nav_icon(10, tokens()["muted"]).pixmap(22, 22))
             row_layout.addWidget(badge)
             content = QVBoxLayout()
             content.setSpacing(2)
@@ -420,7 +430,7 @@ class ProjectOverview(QWidget):
             name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             name.setToolTip(material["name"] + "\n" + material["detail"])
             content.addWidget(name)
-            detail = label("项目文件", "ProjectMaterialMeta")
+            detail = label(material["identity"], "ProjectMaterialMeta")
             content.addWidget(detail)
             row_layout.addLayout(content, 1)
             open_button = link("打开 →", lambda _=False, value=material: self.open_material(value))
@@ -428,9 +438,7 @@ class ProjectOverview(QWidget):
             self.documents_body.addWidget(row)
         if not self.materials:
             self.empty(self.documents_body, "暂无项目文件。进入“资料”页上传文件。")
-        self.documents_body.addWidget(label(
-            f"{len(self.materials)} 个项目文件"
-            + (" · 概览展示前3项，浏览资料可查看全部" if len(self.materials) > 3 else ""), "ProjectMaterialCount"))
+
         self.documents_body.addStretch(1)
 
         self.clear(self.activity_body)
@@ -439,13 +447,14 @@ class ProjectOverview(QWidget):
         if entries:
             for title, detail in entries[:2]:
                 row = QVBoxLayout(); row.setSpacing(1)
-                heading = label(title.strip(), "PlanSummaryItem"); heading.setWordWrap(True); row.addWidget(heading)
-                body = label(re.sub(r"\s+", " ", detail).strip(), "TodayMuted"); body.setWordWrap(True); row.addWidget(body)
+                heading = label(title.strip()[:44], "ProjectActivityTitle"); heading.setWordWrap(True); row.addWidget(heading)
+                body = label(re.sub(r"\s+", " ", detail).strip()[:110] + ("…" if len(detail) > 110 else ""), "TodayMuted"); body.setWordWrap(True); row.addWidget(body)
                 self.activity_body.addLayout(row)
         else:
             self.empty(self.activity_body, recent)
         agent_names = agents or []
-        self.activity_body.addWidget(label("关联 Agent：" + ("、".join(agent_names) if agent_names else "未设置"), "TodayMuted"))
+        if agent_names:
+            self.activity_body.addWidget(label("Agent · " + "、".join(agent_names), "TodayMuted"))
         self.activity_body.addStretch(1)
         self._arrange_cards()
 

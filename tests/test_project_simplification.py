@@ -63,7 +63,7 @@ class ProjectSimplificationTests(unittest.TestCase):
         overview.set_data(snapshot, {"directory": str(self.root), "state": "active"}, {}, [], [])
         self.assertTrue(overview.ai_tasks_card.isHidden())
         self.assertTrue(overview.manual_tasks_card.isHidden())
-        self.assertGreaterEqual(overview.grid.indexOf(overview.activity_card), 0)
+        self.assertGreaterEqual(overview.side_sections.indexOf(overview.activity_card), 0)
         self.assertIn("真实动态正文", " ".join(label.text() for label in overview.findChildren(QLabel)))
 
     def test_wizard_keeps_custom_rules_without_retired_knowledge_picker(self):

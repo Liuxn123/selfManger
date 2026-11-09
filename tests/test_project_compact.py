@@ -22,10 +22,26 @@ class ProjectCompactTests(unittest.TestCase):
     def test_summary_navigation_archive_reactivation_and_layout(self):
         window, page, workspace, identity = self.seed()
         setup_theme(self.app)
+        titles = ['梳理数据同步与冲突策略', '完成 Windows 桌面原型', '验证离线文件恢复', '整理交付说明', '准备下一轮体验反馈']
         for n in range(5):
-            window.store.add_planned_task({'title': f'项目任务{n}', 'source': 'ai',
-                'project_id': identity, 'project_root': str(workspace.root)})
+            window.store.add_planned_task({'title': titles[n], 'source': 'ai',
+                'project_id': identity, 'project_root': str(workspace.root),
+                'status': 'done' if n == 0 else 'active' if n == 1 else 'planned'})
         workspace.create_milestones_document(identity, TaskContext())
+        workspace.set_project_info(identity, {"owner": "项目负责人", "priority": "medium", "end_date": "2026-11-30"},
+                                   TaskContext(), description="构建轻量、可靠的个人文件管理工具。围绕文件同步、冲突处理与离线恢复，先完成桌面端核心流程，再逐步完善使用体验。")
+        directory = workspace.path(workspace.project(identity)['path'])
+        milestone_path = directory / 'agent/MILESTONES.md'
+        milestone_path.write_text("# 阶段计划\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n| 已完成 | 明确目标与验收条件 | 2026-11-05 |\n| 进行中 | 桌面端核心流程 | 2026-11-20 |\n| 待开始 | 首轮使用与反馈 | 2026-11-30 |\n", encoding='utf-8')
+        materials = directory / '文档'
+        materials.mkdir(exist_ok=True)
+        (materials / '产品设计说明.md').write_text('# 产品设计说明\n核心流程与范围', encoding='utf-8')
+        (materials / '阶段验收记录.md').write_text('# 阶段验收记录\n验证方式与待办', encoding='utf-8')
+        for name in ('selfManger', 'DataAgent', '个人知识整理', '桌面工具集'):
+            workspace.create(name, '隔离视觉夹具', False, TaskContext())
+        handoff = directory / 'agent/HANDOFF.md'
+        handoff.write_text('## 2026-11-09 — 完成同步策略评审\n明确本地文件优先级与冲突处理方式，下一步验证断网后的恢复流程。\n\n## 2026-11-08 — 桌面原型可用\n文件列表与项目入口完成首轮联调。', encoding='utf-8')
+        page.preferred_project = identity
         page.refresh()
         self.settle(window)
         self.assertTrue(page.hero_body.isHidden())
@@ -45,11 +61,13 @@ class ProjectCompactTests(unittest.TestCase):
         milestone.click()
         self.assertIs(page.documents.currentWidget(), page.milestones_page)
         self.assertTrue(page.edit_milestones_button.isEnabled())
-        for theme, size in [('light', (1440, 960)), ('dark', (1024, 760))]:
-            apply_theme(self.app, theme)
+        for theme, size in [('light', (1440, 960)), ('dark', (1440, 960)), ('narrow', (1024, 760))]:
+            apply_theme(self.app, "light" if theme == "narrow" else theme)
             window.resize(*size)
             page.documents.setCurrentWidget(page.overview)
             self.app.processEvents()
+            self.assertEqual(page.overview.layout_mode, 'narrow' if theme == 'narrow' else 'wide')
+            self.assertGreater(page.overview.summary_card.width(), 0)
             self.assertTrue(window.grab().save(str(evidence_root() / f'project-compact-{theme}.png')))
         workspace.set_archived(identity, True, TaskContext())
         page.set_state_filter('archived')
