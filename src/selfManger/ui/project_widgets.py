@@ -59,29 +59,37 @@ class ProjectCardDelegate(TodayDelegate):
         self.row_height = 66
 
     def paint(self, painter, option, index):
-        rect = option.rect.adjusted(0, 2, 0, -2)
+        rect = option.rect.adjusted(2, 2, -2, -2)
         data = index.data(ROW_DATA) or {}
         painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipRect(option.rect)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(ui_color("accent_soft" if selected else "surface"))
-        painter.drawRoundedRect(rect, 7, 7)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        bg = "accent_soft" if selected else "soft" if hovered else "surface"
+        border = "accent" if selected else "border_strong" if hovered else "border"
+        painter.setPen(QPen(ui_color(border), 1))
+        painter.setBrush(ui_color(bg))
+        painter.drawRoundedRect(rect, 8, 8)
         if selected:
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(ui_color("accent"))
-            painter.drawRoundedRect(QRect(rect.x(), rect.y()+12, 3, rect.height()-24), 1, 1)
-        tile = QRect(rect.x()+12, rect.y()+15, 30, 30)
+            painter.drawRoundedRect(QRect(rect.x() + 2, rect.y() + 14, 3, rect.height() - 28), 1, 1)
+        tile = QRect(rect.x() + 12, rect.y() + 15, 32, 32)
         color = COLORS[data.get("position", 0) % len(COLORS)]
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(ui_color(color))
         painter.drawRoundedRect(tile, 7, 7)
-        painter.drawPixmap(tile.x()+7, tile.y()+7, nav_icon(3, "#ffffff").pixmap(16, 16))
-        x, width = tile.right()+10, rect.width()-64
+        painter.drawPixmap(tile.x() + 8, tile.y() + 8, nav_icon(3, "#ffffff").pixmap(16, 16))
+        x, width = tile.right() + 10, rect.width() - 64
         t = tokens()
-        self.text(painter, QRect(x, rect.y()+10, width-37, 22), data.get("name", ""), t["text"], True, 13)
+        self.text(painter, QRect(x, rect.y() + 10, width - 42, 22), data.get("name", ""), t["text"], True, 13)
         progress = data.get("progress")
         if isinstance(progress, (int, float)) and not isinstance(progress, bool):
-            self.text(painter, QRect(rect.right()-42, rect.y()+13, 37, 18), f"{int(progress)}%", t["muted"], False, 10)
-        self.text(painter, QRect(x, rect.y()+34, width, 18), data.get("id", "") + " · " + data.get("state_label", ""), t["muted"], False, 10)
+            prog_val = int(progress)
+            prog_color = t["success"] if prog_val == 100 else t["accent"] if prog_val > 0 else t["muted"]
+            self.text(painter, QRect(rect.right() - 44, rect.y() + 12, 40, 18), f"{prog_val}%", prog_color, prog_val > 0, 11)
+        self.text(painter, QRect(x, rect.y() + 34, width, 18), data.get("id", "") + " · " + data.get("state_label", ""), t["muted"], False, 11)
         painter.restore()
 
 
@@ -179,12 +187,12 @@ class MilestoneRail(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#dce6f5"), 2))
+        painter.setPen(QPen(ui_color("border"), 2))
         if not self.last:
             painter.drawLine(9, 10, 9, self.height())
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(self.color))
-        painter.drawEllipse(4, 4, 11, 11)
+        painter.drawEllipse(4, 4, 10, 10)
         painter.end()
 
 
@@ -362,6 +370,7 @@ class ProjectOverview(QWidget):
         self.clear(self.summary_body)
         if checklist['total']:
             counts = QHBoxLayout()
+            counts.setSpacing(10)
             for title, value, tone in (("已完成", checklist['done'], "success"),
                                        ("进行中", checklist['in_progress'], "accent"),
                                        ("待处理", checklist['total']-checklist['done']-checklist['in_progress'], "warning")):
@@ -369,7 +378,7 @@ class ProjectOverview(QWidget):
                 tile.setObjectName("ProjectStatusTile")
                 tile.setProperty("tone", tone)
                 block = QVBoxLayout(tile)
-                block.setContentsMargins(12, 9, 12, 9)
+                block.setContentsMargins(14, 10, 14, 10)
                 block.setSpacing(3)
                 number = label(str(value), "ProjectOverviewValue")
                 number.setProperty("tone", tone)
@@ -382,7 +391,7 @@ class ProjectOverview(QWidget):
             progress.setRange(0, max(1, checklist['total']))
             progress.setValue(checklist['done'])
             progress.setTextVisible(False)
-            progress.setFixedHeight(5)
+            progress.setFixedHeight(6)
             self.summary_body.addWidget(progress)
         else:
             self.empty(self.summary_body, "暂无任务 · 可在任务页添加下一步行动")
@@ -462,9 +471,10 @@ class ProjectOverview(QWidget):
             row = QFrame()
             row.setObjectName("ProjectMaterialRow")
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 7, 0, 7)
+            row_layout.setContentsMargins(10, 8, 10, 8)
+            row_layout.setSpacing(10)
             badge = QLabel()
-            badge.setPixmap(nav_icon(9, tokens()["accent"]).pixmap(20, 20))
+            badge.setPixmap(nav_icon(9, tokens()["accent"]).pixmap(18, 18))
             row_layout.addWidget(badge)
             content = QVBoxLayout()
             content.setSpacing(2)
@@ -514,6 +524,8 @@ class ProjectOverview(QWidget):
             row = QHBoxLayout(); row.setSpacing(8)
             title = str(task.get("text") or task.get("title") or "（无标题任务）").strip()
             view = label(title, "ProjectTaskText")
+            done = task.get("status") == "done" or task["done"]
+            view.setProperty("done", bool(done))
             view.setWordWrap(True)
             view.setMinimumHeight(18)
             view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -521,7 +533,6 @@ class ProjectOverview(QWidget):
             view.setToolTip(title)
             content = QVBoxLayout(); content.setSpacing(2)
             content.addWidget(view)
-            done = task.get("status") == "done" or task["done"]
             if done:
                 completion_note = str(task.get("completion_note", "")).strip()
                 if completion_note:

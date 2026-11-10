@@ -28,6 +28,7 @@ from ..project_details import ProjectDetailReader
 from ..project_read_models import milestone_rows, milestone_snapshot
 from ..project_git import validate_project_repository_url
 from .components import FlowLayout, nav_icon
+from .design import tokens
 from .tasks import ReadWorker
 from .project_initialization import ProjectInitializationPanel
 from .today_widgets import COLORS, ROW_DATA, label
@@ -694,10 +695,9 @@ class ProjectPage(QWidget):
             self.project_details_button.setText("收起详情" if checked else "展开详情")
             self.hero.fit()
         self.project_details_button.toggled.connect(show_details)
-        for button in (self.open_project_button, self.obsidian_button, self.project_details_button):
-            button.setObjectName("ProjectHeaderLink")
         hero_actions = FlowLayout()
         self.project_more_button = QToolButton()
+        self.project_more_button.setObjectName("ProjectHeaderLink")
         self.project_more_button.setText("更多")
         self.project_more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.project_more_button)
@@ -708,6 +708,7 @@ class ProjectPage(QWidget):
         self.delete_project_button.hide()
         for action in (self.open_project_button, self.obsidian_button,
                        self.project_details_button, self.archive_button, self.project_more_button):
+            action.setObjectName("ProjectHeaderLink")
             hero_actions.addWidget(action)
         hero_layout.addLayout(hero_actions)
         hero.body_grid = self.hero_body_layout
@@ -813,13 +814,14 @@ class ProjectPage(QWidget):
             ("tasks", "任务", "双击任务可编辑；状态和日期与关联行动同步。", "agent/TASKS.md"),
         ):
             card_frame = QFrame()
-            card_frame.setObjectName("ProjectOverviewCard")
+            card_frame.setObjectName("ProjectTaskCard")
             card_layout = QVBoxLayout(card_frame)
-            card_layout.setContentsMargins(14, 12, 14, 12)
-            card_layout.setSpacing(8)
+            card_layout.setContentsMargins(16, 14, 16, 14)
+            card_layout.setSpacing(10)
             heading = QHBoxLayout()
             heading.addWidget(label(title, "TodaySectionTitle"), 1)
             add_button = QPushButton("＋ 新建任务")
+            add_button.setProperty("primary", True)
             add_button.clicked.connect(self.create_shared_task)
             heading.addWidget(add_button)
             card_layout.addLayout(heading)
@@ -827,7 +829,7 @@ class ProjectPage(QWidget):
             hint.setObjectName("Subtitle")
             card_layout.addWidget(hint)
             task_list = QListWidget()
-            task_list.setObjectName("ProjectNotesList")
+            task_list.setObjectName("ProjectTaskList")
             task_list.setWordWrap(True)
             task_list.setSpacing(4)
             task_list.itemDoubleClicked.connect(lambda _item: self.edit_shared_task())
@@ -1257,13 +1259,16 @@ class ProjectPage(QWidget):
             task_list.blockSignals(True)
             task_list.clear()
             group = sorted(tasks, key=lambda task: task.get("done", task["status"] == "done"))
+            t = tokens()
             for task in group:
                 status = "done" if task.get("done") else task["status"]
                 state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
                 due = task.get("occurrence_day") or task.get("due_date") or "未设置日期"
-                label = ""
-                row = QListWidgetItem(f"{task['title']}\n{label}{state} · {due}")
+                state_prefix = "✓ " if status == "done" else "● " if status == "active" else "○ "
+                row = QListWidgetItem(f"{task['title']}\n{state_prefix}{state} · {due}")
                 row.setData(Qt.ItemDataRole.UserRole, task)
+                icon_color = t["success"] if status == "done" else t["accent"] if status == "active" else t["muted"]
+                row.setIcon(nav_icon(9 if status == "done" else 15 if status == "active" else 13, icon_color))
                 origin = "任务"
                 row.setToolTip(origin + "\n" + task["title"] + ("\n" + task.get("notes", "") if task.get("notes") else ""))
                 task_list.addItem(row)

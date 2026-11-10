@@ -102,13 +102,6 @@ QTextEdit#DirectoryPath { border: none; padding: 0px; background: transparent; c
 QToolTip { background: #24314f; color: #ffffff; border: none; padding: 6px; }
 QWidget#SettingsBody { background: #f5f6fb; }
 QWidget#SettingsPage QLabel#Title { font-size: 22px; }
-QWidget#SettingsPage QPushButton { border-radius: 3px; padding: 6px 12px; }
-QWidget#SettingsPage QPushButton[primary="true"] { background: #4d5b76; border-color: #4d5b76; }
-QWidget#SettingsPage QPushButton[primary="true"]:hover { background: #3c4860; }
-QWidget#SettingsPage QLineEdit, QWidget#SettingsPage QSpinBox { border-radius: 3px; padding: 6px; }
-QWidget#SettingsPage QTextEdit { border-radius: 3px; padding: 8px; }
-QWidget#SettingsPage QToolButton { border: none; background: transparent; padding: 6px 0px; color: #4d5b76; }
-QWidget#SettingsPage QToolButton:hover { color: #26334f; }
 QFrame#SettingsCard { background: #ffffff; border: 1px solid #e8edf5; border-radius: 12px; }
 QLabel#SettingsIcon { background: #edf4ff; color: #3979ff; border-radius: 12px; font-size: 22px; font-weight: 600; }
 QLabel#SettingsCardTitle { color: #20385e; font-size: 16px; font-weight: 650; }
@@ -117,6 +110,7 @@ QWidget#SettingsPage QPushButton { border-radius: 8px; padding: 8px 13px; }
 QWidget#SettingsPage QPushButton[primary="true"] { background: #3979ff; border-color: #3979ff; color: #ffffff; }
 QWidget#SettingsPage QPushButton[primary="true"]:hover { background: #2866e8; }
 QWidget#SettingsPage QLineEdit, QWidget#SettingsPage QSpinBox { border-radius: 7px; padding: 8px; }
+QWidget#SettingsPage QTextEdit { border-radius: 7px; padding: 8px; }
 QWidget#SettingsPage QToolButton { border-radius: 6px; padding: 7px 9px; }
 QPushButton#SidebarHelp { background: transparent; color: #526783; border: 1px solid #d6e2f0; border-radius: 8px; padding: 6px; }
 QPushButton#SidebarHelp:hover { background: #e8f2fd; color: #176be2; }
@@ -326,9 +320,6 @@ QWidget#PlanningDashboard QPushButton#PlanDayHeading { border: none; background:
 QWidget#PlanningDashboard QLabel#PlanTaskPill { background: #edf5ff; border-left: 3px solid #3979ff; border-radius: 5px; padding: 4px; color: #344e72; font-size: 10px; }
 QWidget#PlanningDashboard QLabel#PlanTaskPill[kind="周期任务"] { background: #f3eeff; border-left-color: #8760ed; }
 QWidget#PlanningDashboard QLabel#PlanTaskPill[kind="日程"] { background: #fff4e4; border-left-color: #ed9a2c; }
-QWidget#PlanningDashboard QLabel#PlanSummaryItem { color: #405575; font-size: 11px; padding: 3px 1px; }
-QWidget#PlanningDashboard QLabel#PlanTimelineDot { color: #3979ff; font-size: 11px; }
 QWidget#PlanningDashboard QProgressBar { background: #e9eef7; border: none; border-radius: 3px; }
 QWidget#PlanningDashboard QProgressBar::chunk { background: #4c91ff; border-radius: 3px; }
-QWidget#PlanningDashboard QDateEdit { min-height: 24px; }
 """
