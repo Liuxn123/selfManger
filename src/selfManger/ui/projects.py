@@ -1273,27 +1273,39 @@ class ProjectPage(QWidget):
         for source, task_list in self.task_lists.items():
             task_list.blockSignals(True)
             task_list.clear()
-            group = sorted(tasks, key=lambda task: task.get("done", task["status"] == "done"))
-            t = tokens()
+            pending = [task for task in tasks if not task.get("done", task["status"] == "done")]
+            completed = [task for task in tasks if task.get("done", task["status"] == "done")]
             can_edit = bool(project and project.get("state") == "active")
-            for task in group:
-                status = "done" if task.get("done") else task["status"]
-                state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
-                due = task.get("occurrence_day") or task.get("due_date") or "未设置日期"
-                state_prefix = "✓ " if status == "done" else "● " if status == "active" else "○ "
-                row = QListWidgetItem(f"{task['title']}\n{state_prefix}{state} · {due}")
-                row.setData(Qt.ItemDataRole.UserRole, task)
-                row.setSizeHint(QSize(0, 56))
-                origin = "任务"
-                row.setToolTip(origin + "\n" + task["title"] + ("\n" + task.get("notes", "") if task.get("notes") else ""))
-                task_list.addItem(row)
-                card = self._create_task_row_widget(task_list, row, task, project, can_edit)
-                task_list.setItemWidget(row, card)
-            if not group:
-                task_list.addItem("暂无任务")
-                task_list.item(0).setFlags(Qt.ItemFlag.NoItemFlags)
+            for title, group, empty_text in (("未完成", pending, "暂无未完成任务"),
+                                             ("已完成", completed, "暂无已完成任务")):
+                heading = QListWidgetItem(f"{title}（{len(group)}）")
+                heading.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                heading.setSizeHint(QSize(0, 38))
+                heading_font = heading.font()
+                heading_font.setBold(True)
+                heading.setFont(heading_font)
+                task_list.addItem(heading)
+                if not group:
+                    empty = QListWidgetItem(empty_text)
+                    empty.setFlags(Qt.ItemFlag.NoItemFlags)
+                    task_list.addItem(empty)
+                for task in group:
+                    self._append_project_task_row(task_list, task, project, can_edit)
             task_list.blockSignals(False)
             self.task_edit_buttons[source].setEnabled(False)
+
+    def _append_project_task_row(self, task_list, task, project, can_edit):
+        status = "done" if task.get("done") else task["status"]
+        state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
+        due = task.get("occurrence_day") or task.get("due_date") or "未设置日期"
+        state_prefix = "✓ " if status == "done" else "● " if status == "active" else "○ "
+        row = QListWidgetItem(f"{task['title']}\n{state_prefix}{state} · {due}")
+        row.setData(Qt.ItemDataRole.UserRole, task)
+        row.setSizeHint(QSize(0, 56))
+        row.setToolTip("任务\n" + task["title"] + ("\n" + task.get("notes", "") if task.get("notes") else ""))
+        task_list.addItem(row)
+        card = self._create_task_row_widget(task_list, row, task, project, can_edit)
+        task_list.setItemWidget(row, card)
 
     def _create_task_row_widget(self, task_list, item, task, project, can_edit):
         card = QFrame()

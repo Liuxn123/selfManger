@@ -147,7 +147,8 @@ class ProjectAIOrderingTests(unittest.TestCase):
             self.settle(window)
             self.assertEqual(page.selected()["id"], identity)
             listing = page.task_lists["tasks"]
-            listed = [listing.item(i).data(Qt.ItemDataRole.UserRole)["title"] for i in range(listing.count())]
+            listed = [row["title"] for i in range(listing.count())
+                      if (row := listing.item(i).data(Qt.ItemDataRole.UserRole))]
             overview = [label.text() for label in page.overview.tasks_card.findChildren(QLabel, "ProjectTaskText")]
             self.assertEqual(listed, titles)
             self.assertEqual(overview, titles[:3])

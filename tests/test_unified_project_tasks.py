@@ -9,7 +9,7 @@ from tests.support import evidence_root
 from selfManger.action_center import ActionCenter, is_personal_action
 from selfManger.ui.task_dialog import UnifiedTaskDialog
 from selfManger.ui.action_page import ItemEditor, ItemDialog
-from selfManger.ui.theme import setup_theme
+from selfManger.ui.theme import setup_theme, apply_theme
 from selfManger.storage import Store
 
 
@@ -23,6 +23,52 @@ class UnifiedProjectTaskTests(unittest.TestCase):
     seed = fixture.ProjectTaskInteractionTests.seed
     select_task = fixture.ProjectTaskInteractionTests.select_task
 
+    def test_task_completion_groups_and_status_moves(self):
+        setup_theme(self.app)
+        window, page, workspace, project = self.seed()
+        page.documents.setCurrentWidget(page.task_page)
+        listing = page.task_lists['tasks']
+
+        def contents():
+            return [listing.item(i).data(Qt.ItemDataRole.UserRole) or listing.item(i).text()
+                    for i in range(listing.count())]
+
+        self.assertEqual(contents(), ['未完成（0）', '暂无未完成任务', '已完成（0）', '暂无已完成任务'])
+        scope = {'project_id': project, 'project_root': str(workspace.root)}
+        tasks = [window.store.add_planned_task({**scope, 'title': title, 'status': status})
+                 for title, status in [('准备验收资料', 'planned'), ('推进核心流程', 'active'), ('完成初版设计', 'done')]]
+        page.refresh()
+        self.settle(window)
+        rows = contents()
+        self.assertEqual([r for r in rows if isinstance(r, str)], ['未完成（2）', '已完成（1）'])
+        split = rows.index('已完成（1）')
+        self.assertEqual({r['id'] for r in rows[1:split]}, {tasks[0]['id'], tasks[1]['id']})
+        self.assertEqual(rows[-1]['id'], tasks[2]['id'])
+        for theme in ('light', 'dark'):
+            apply_theme(self.app, theme)
+            window.resize(1440, 900)
+            self.app.processEvents()
+            self.assertTrue(window.grab().save(str(evidence_root() / f'task-groups-{theme}.png')))
+
+        page.set_shared_task_status(self.select_task(page, tasks[1]['id']).data(Qt.ItemDataRole.UserRole), 'done')
+        self.settle(window)
+        rows = contents()
+        self.assertEqual([r for r in rows if isinstance(r, str)], ['未完成（1）', '已完成（2）'])
+        self.assertEqual(rows[1]['id'], tasks[0]['id'])
+        # Completed rows retain selection, editing, and the ability to return to unfinished.
+        done = self.select_task(page, tasks[1]['id']).data(Qt.ItemDataRole.UserRole)
+        self.assertTrue(page.task_edit_buttons['tasks'].isEnabled())
+        self.assertTrue(page.task_delete_buttons['tasks'].isEnabled())
+        page.set_shared_task_status(done, 'active')
+        self.settle(window)
+        self.assertIn('未完成（2）', contents())
+        self.assertIn('已完成（1）', contents())
+        for task in tasks[:2]:
+            current = self.select_task(page, task['id']).data(Qt.ItemDataRole.UserRole)
+            page.set_shared_task_status(current, 'done')
+            self.settle(window)
+        self.assertEqual(contents()[:3], ['未完成（0）', '暂无未完成任务', '已完成（3）'])
+
     def test_one_list_creates_and_freely_edits_old_and_new_tasks(self):
         setup_theme(self.app)
         window, page, workspace, project = self.seed()
@@ -33,7 +79,7 @@ class UnifiedProjectTaskTests(unittest.TestCase):
         page.refresh()
         self.settle(window)
         self.assertEqual(list(page.task_lists), ['tasks'])
-        self.assertEqual(page.task_lists['tasks'].count(), 3)
+        self.assertEqual(page.task_lists['tasks'].count(), 6)  # Two headings and the empty completed group.
         page.documents.setCurrentWidget(page.task_page)
         def create(dialog):
             self.assertFalse(hasattr(dialog, 'source'))
