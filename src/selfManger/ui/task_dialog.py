@@ -4,10 +4,10 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QDialogButtonBox,
     QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QCheckBox, QTextEdit, QVBoxLayout,
-    QToolButton, QWidget, QScrollArea)
+    QToolButton, QWidget, QScrollArea, QSizePolicy)
 
 from ..project_workspaces import ProjectWorkspace
 from ..domain import UserError
@@ -22,11 +22,12 @@ class UnifiedTaskDialog(QDialog):
         self.saving = False
         self.setWindowTitle(("编辑" if record else "新建") + ("任务" if kind == "task" else "日程"))
         self.setMinimumSize(520, 420)
-        self.resize(600, 530)
+        self.resize(640, 650)
         root = self._build_root_layout()
         form = self._build_task_form(kind, due_date, project_id, title, goal_id, record)
         advanced_form = self._build_advanced_form(record)
         self._build_dialog_content(root, form, advanced_form, title, record)
+        self.title.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _build_root_layout(self):
         root = QVBoxLayout(self)
@@ -35,30 +36,46 @@ class UnifiedTaskDialog(QDialog):
         heading = QLabel(self.windowTitle())
         heading.setObjectName("TodayDialogTitle")
         root.addWidget(heading)
-        subtitle = QLabel("填写名称和日期即可；可关联长期计划，完成后同步更新。")
+        subtitle = QLabel("先写下要做的事，再按需设置日期和关联计划。")
         subtitle.setObjectName("TodayMuted")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
         return root
 
     def _build_task_form(self, kind, due_date, project_id, title, goal_id, record):
-        form = QFormLayout()
-        form.setContentsMargins(16, 14, 16, 16)
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(12)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        form = QVBoxLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(14)
+
+        def field(caption, widget):
+            block = QVBoxLayout()
+            block.setSpacing(6)
+            heading = QLabel(caption)
+            heading.setBuddy(widget)
+            block.addWidget(heading)
+            block.addWidget(widget)
+            return block
+
         self.title = QLineEdit(title)
         self.title.setMaxLength(240)
-        self.title.setPlaceholderText("例如：整理知识库专题文档")
+        self.title.setPlaceholderText("例如：整理项目验收资料")
         self.title.setMinimumHeight(40)
-        form.addRow("名称 *", self.title)
+        form.addLayout(field("任务名称 *", self.title))
 
         self.kind = QComboBox()
         self.kind.addItem("普通任务", "task")
         self.kind.addItem("日程", "schedule")
         self.kind.setCurrentIndex(0 if kind == "task" else 1)
         self.kind.setMinimumHeight(38)
-        form.addRow("类型", self.kind)
+        self.status = QComboBox()
+        for text, value in (("未开始", "planned"), ("进行中", "active"), ("已完成", "done")):
+            self.status.addItem(text, value)
+        self.status.setMinimumHeight(38)
+        properties = QHBoxLayout()
+        properties.setSpacing(16)
+        properties.addLayout(field("类型", self.kind), 1)
+        properties.addLayout(field("状态", self.status), 1)
+        form.addLayout(properties)
 
         self.has_date = QCheckBox("设置日期")
         self.has_date.setChecked(due_date is not None)
@@ -69,7 +86,8 @@ class UnifiedTaskDialog(QDialog):
         date_row = QHBoxLayout()
         date_row.addWidget(self.has_date)
         date_row.addWidget(self.date, 1)
-        form.addRow("日期", date_row)
+        date_row.setSpacing(12)
+        form.addLayout(date_row)
         self.has_date.toggled.connect(self.date.setEnabled)
         self.date.setEnabled(due_date is not None)
 
@@ -78,33 +96,44 @@ class UnifiedTaskDialog(QDialog):
         self.project.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.project.setMinimumHeight(38)
         self.project.setPlaceholderText("可选择或输入项目编号")
+        self.project.lineEdit().setPlaceholderText("选择项目或输入编号（可选）")
         self._load_projects(project_id)
-        form.addRow("关联项目", self.project)
+        form.addLayout(field("关联项目", self.project))
 
         self.goal = QComboBox()
         self.goal.setEditable(True)
         self.goal.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.goal.setMinimumHeight(38)
-        self.goal.setPlaceholderText("可选择或输入目标编号")
+        self.goal.setPlaceholderText("选择长期计划或输入编号（可选）")
+        self.goal.lineEdit().setPlaceholderText("选择长期计划或输入编号（可选）")
         self._load_goals(record.get("goal_id", "") if record else goal_id)
-        form.addRow("所属长期计划", self.goal)
-        self.status = QComboBox()
-        for text, value in (("未开始", "planned"), ("进行中", "active"), ("已完成", "done")):
-            self.status.addItem(text, value)
-        self.status.setMinimumHeight(38)
-        form.addRow("状态", self.status)
+        form.addLayout(field("所属长期计划（可选）", self.goal))
+        for combo in (self.kind, self.status, self.project, self.goal):
+            self._fit_combo(combo)
 
         return form
 
+    @staticmethod
+    def _fit_combo(combo):
+        # Long project/plan names must not determine the dialog's minimum width.
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(12)
+        combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        combo.setMinimumWidth(0)
+
     def _build_advanced_form(self, record):
         advanced_form = QFormLayout()
-        advanced_form.setContentsMargins(16, 4, 16, 12)
-        advanced_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        advanced_form.setContentsMargins(0, 8, 0, 0)
+        advanced_form.setHorizontalSpacing(12)
+        advanced_form.setVerticalSpacing(12)
+        advanced_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        advanced_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self.priority = QComboBox()
         for text, value in (("普通", ""), ("高", "high"), ("中", "medium"), ("低", "low")):
             self.priority.addItem(text, value)
         self.priority.setMinimumHeight(38)
+        self._fit_combo(self.priority)
         advanced_form.addRow("优先级", self.priority)
 
         self.notes = QTextEdit()
@@ -123,20 +152,28 @@ class UnifiedTaskDialog(QDialog):
         card = QFrame()
         card.setObjectName("TodayDialogCard")
         card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 18, 18, 18)
+        card_layout.setSpacing(16)
         card_layout.addLayout(form)
         self.advanced_button = QToolButton()
-        self.advanced_button.setText("更多选项 · 优先级、备注")
+        self.advanced_button.setText("优先级与备注")
+        self.advanced_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.advanced_button.setArrowType(Qt.ArrowType.RightArrow)
         self.advanced_button.setCheckable(True)
         self.advanced_fields = QWidget()
         self.advanced_fields.setLayout(advanced_form)
         self.advanced_button.toggled.connect(self.advanced_fields.setVisible)
+        self.advanced_button.toggled.connect(lambda checked: self.advanced_button.setArrowType(
+            Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow))
         card_layout.addWidget(self.advanced_button)
         card_layout.addWidget(self.advanced_fields)
         expanded = bool(record and (record.get("notes") or record.get("priority")))
         self.advanced_button.setChecked(expanded)
         self.advanced_fields.setVisible(expanded)
         scroll = QScrollArea()
+        scroll.setObjectName("TaskFormScroll")
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(card)
         root.addWidget(scroll, 1)
