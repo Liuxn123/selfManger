@@ -160,6 +160,48 @@ class ProjectCompactTests(unittest.TestCase):
             button.click()
             opened.assert_called_once_with('文档/说明.md')
 
+    def test_overview_shows_all_eight_milestones(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QScrollArea
+        from selfManger.ui.project_widgets import MilestoneRail, PreviewLabel
+
+        setup_theme(self.app)
+        window, page, workspace, identity = self.seed()
+        workspace.create_milestones_document(identity, TaskContext())
+        directory = workspace.path(workspace.project(identity)['path'])
+        milestone_path = directory / 'agent/MILESTONES.md'
+        names = [f'阶段 {index + 1}：完成核心流程与验收记录' for index in range(8)]
+        milestone_path.write_text(
+            '# 里程碑\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n' + ''.join(
+                f'| {"已完成" if index < 5 else "待开始"} | {name} | 待定 |\n'
+                for index, name in enumerate(names)), encoding='utf-8')
+        original = milestone_path.read_bytes()
+        page.refresh()
+        self.settle(window)
+        scroll = page.findChild(QScrollArea, 'ProjectDetailScroll')
+        for theme, size in (('light', (1908, 1022)), ('dark', (980, 760))):
+            apply_theme(self.app, theme)
+            window.resize(*size)
+            self.app.processEvents()
+            card = page.overview.milestones_card
+            previews = [v for v in card.findChildren(PreviewLabel) if not v.isHidden()]
+            checks = [v for v in card.findChildren(QCheckBox, 'ProjectMilestoneCheck') if not v.isHidden()]
+            rails = [v for v in card.findChildren(MilestoneRail) if not v.isHidden()]
+            self.assertEqual([v.toolTip() for v in previews], names)
+            self.assertEqual([v.isChecked() for v in checks], [True] * 5 + [False] * 3)
+            self.assertTrue(checks[-1].isEnabled())
+            self.assertEqual([v.last for v in rails], [False] * 7 + [True])
+            scroll.ensureWidgetVisible(previews[-1])
+            self.app.processEvents()
+            bottom = previews[-1].mapTo(scroll.viewport(), QPoint(0, previews[-1].height() - 1))
+            self.assertGreaterEqual(bottom.y(), 0)
+            self.assertLess(bottom.y(), scroll.viewport().height())
+            self.assertTrue(window.grab().save(str(evidence_root() / f'all-milestones-{theme}.png')))
+        self.assertEqual(milestone_path.read_bytes(), original)
+        checks[-1].click()
+        self.settle(window)
+        self.assertIn(f'| 已完成 | {names[-1]} |', milestone_path.read_text(encoding='utf-8'))
+
     def test_empty_tasks_and_long_chinese_previews(self):
         from selfManger.ui.project_widgets import PreviewLabel
         from PySide6.QtWidgets import QLabel

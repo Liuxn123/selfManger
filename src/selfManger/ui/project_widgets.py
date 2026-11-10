@@ -419,11 +419,11 @@ class ProjectOverview(QWidget):
             "PlanSummaryItem"))
         if milestone_items:
             can_edit_milestones = project.get("state") not in {"archived", "unknown"}
-            for index, item in enumerate(milestone_items[:3]):
+            for index, item in enumerate(milestone_items):
                 line = QHBoxLayout(); line.setSpacing(8)
                 done = item["status"].casefold() in {"已完成", "完成", "completed", "done"}
                 color = "#16a978" if done else "#2879f6"
-                rail = MilestoneRail(color, index == min(3, len(milestone_items)) - 1)
+                rail = MilestoneRail(color, index == len(milestone_items) - 1)
                 line.addWidget(rail)
                 details = QVBoxLayout(); details.setSpacing(2)
                 title_row = QHBoxLayout(); title_row.setSpacing(5)
