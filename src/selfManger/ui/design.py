@@ -585,13 +585,74 @@ QWidget#ProjectOverview QLabel#ProjectActivityTitle { font-size: 13px; color: @t
 QFrame#ProjectTaskCard { background: @surface@; border: 1px solid @border@; border-radius: 12px; }
 QListWidget#ProjectTaskList { background: transparent; border: none; padding: 4px 0px; outline: none; }
 QListWidget#ProjectTaskList::item {
-    padding: 10px 12px;
-    margin: 3px 0px;
+    border: none;
+    padding: 0px;
+    margin: 2px 0px;
+    background: transparent;
+}
+QListWidget#ProjectTaskList::item:selected {
+    background: transparent;
+}
+
+QFrame#ProjectTaskItemCard {
+    background: @surface@;
     border: 1px solid @border@;
     border-radius: 8px;
-    background: @surface@;
+}
+QFrame#ProjectTaskItemCard:hover {
+    background: @soft@;
+    border-color: @border_strong@;
+}
+QFrame#ProjectTaskItemCard[selected="true"] {
+    background: @accent_soft@;
+    border-color: @accent@;
+}
+
+QLabel#ProjectTaskItemTitle {
+    font-size: 13px;
+    font-weight: 600;
     color: @text@;
 }
-QListWidget#ProjectTaskList::item:hover:!selected { background: @soft@; border-color: @border_strong@; }
-QListWidget#ProjectTaskList::item:selected { background: @accent_soft@; border-color: @accent@; color: @text@; }
+QLabel#ProjectTaskItemMeta {
+    font-size: 11px;
+    color: @muted@;
+}
+
+QToolButton#ProjectTaskItemStatusBtn {
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    min-height: 22px;
+}
+QToolButton#ProjectTaskItemStatusBtn[taskStatus="planned"] {
+    background: @soft@;
+    color: @secondary@;
+    border: 1px solid @border@;
+}
+QToolButton#ProjectTaskItemStatusBtn[taskStatus="planned"]:hover {
+    background: @surface@;
+    border-color: @border_strong@;
+    color: @text@;
+}
+QToolButton#ProjectTaskItemStatusBtn[taskStatus="active"] {
+    background: @accent_soft@;
+    color: @accent_ink@;
+    border: 1px solid @accent@;
+    font-weight: 600;
+}
+QToolButton#ProjectTaskItemStatusBtn[taskStatus="active"]:hover {
+    background: @accent_hover@;
+    color: #ffffff;
+}
+QToolButton#ProjectTaskItemStatusBtn[taskStatus="done"] {
+    background: @success_soft@;
+    color: @success@;
+    border: 1px solid @success@;
+    font-weight: 600;
+}
+QToolButton#ProjectTaskItemStatusBtn[taskStatus="done"]:hover {
+    background: @success@;
+    color: #ffffff;
+}
 """

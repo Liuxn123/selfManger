@@ -258,12 +258,12 @@ class ProjectOverview(QWidget):
         for layout in (self.main_sections, self.side_sections):
             while layout.count():
                 layout.takeAt(0)
-        for card in (self.brief_card, self.summary_card, self.milestones_card, self.tasks_card, self.documents_card):
+        for card in (self.brief_card, self.summary_card, self.tasks_card, self.documents_card):
             show = card is not self.tasks_card or getattr(card, "has_tasks", False)
             card.setVisible(show)
             if show:
                 self.main_sections.addWidget(card)
-        for card in (self.properties_card, self.activity_card):
+        for card in (self.properties_card, self.milestones_card, self.activity_card):
             self.side_sections.addWidget(card)
         self.main_sections.addStretch(1)
         self.side_sections.addStretch(1)

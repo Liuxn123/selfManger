@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QToolButton
 
 from tests import test_plan_modules as fixture
 from tests.support import evidence_root
@@ -367,6 +367,22 @@ class ProjectTaskInteractionTests(unittest.TestCase):
 
     def test_retired_project_git_scan_is_not_exposed_by_ui(self):
         self.assertFalse(hasattr(projects, "project_git_repositories"))
+
+    def test_task_row_status_button_changes_status(self):
+        window, page, workspace, project = self.seed()
+        center = window.planning_page.service
+        scope = {"project_id": project, "project_root": str(workspace.root)}
+        active = center.save_action({**scope, "title": "右侧快捷状态测试", "status": "active"})
+        page.refresh()
+        self.settle(window)
+        row = self.select_task(page, active["id"])
+        card = page.task_lists["tasks"].itemWidget(row)
+        status_btn = card.findChild(QToolButton, "ProjectTaskItemStatusBtn")
+        self.assertIsNotNone(status_btn)
+        self.assertEqual(status_btn.text(), "进行中")
+        page.set_shared_task_status(active, "done")
+        self.settle(window)
+        self.assertEqual(window.store.planned_task(active["id"])["status"], "done")
 
 
 if __name__ == "__main__":

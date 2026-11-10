@@ -11,7 +11,7 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, QFileSystemWatcher, QTimer
+from PySide6.QtCore import Qt, QUrl, QFileSystemWatcher, QTimer, QSize
 from PySide6.QtGui import QDesktopServices, QTextOption
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget, QLabel, QPushButton,
     QComboBox, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
@@ -837,7 +837,21 @@ class ProjectPage(QWidget):
             edit_button = QPushButton("编辑所选任务")
             edit_button.setEnabled(False)
             edit_button.clicked.connect(self.edit_shared_task)
-            task_list.currentItemChanged.connect(lambda *_args: self.update_selection_actions())
+            def on_current_item_changed(current, previous):
+                if previous:
+                    w = task_list.itemWidget(previous)
+                    if w:
+                        w.setProperty("selected", False)
+                        w.style().unpolish(w)
+                        w.style().polish(w)
+                if current:
+                    w = task_list.itemWidget(current)
+                    if w:
+                        w.setProperty("selected", True)
+                        w.style().unpolish(w)
+                        w.style().polish(w)
+                self.update_selection_actions()
+            task_list.currentItemChanged.connect(on_current_item_changed)
             actions = QHBoxLayout()
             actions.addStretch()
             status_button = QPushButton("编辑状态")
@@ -1260,6 +1274,7 @@ class ProjectPage(QWidget):
             task_list.clear()
             group = sorted(tasks, key=lambda task: task.get("done", task["status"] == "done"))
             t = tokens()
+            can_edit = bool(project and project.get("state") == "active")
             for task in group:
                 status = "done" if task.get("done") else task["status"]
                 state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
@@ -1267,16 +1282,137 @@ class ProjectPage(QWidget):
                 state_prefix = "✓ " if status == "done" else "● " if status == "active" else "○ "
                 row = QListWidgetItem(f"{task['title']}\n{state_prefix}{state} · {due}")
                 row.setData(Qt.ItemDataRole.UserRole, task)
-                icon_color = t["success"] if status == "done" else t["accent"] if status == "active" else t["muted"]
-                row.setIcon(nav_icon(9 if status == "done" else 15 if status == "active" else 13, icon_color))
+                row.setSizeHint(QSize(0, 56))
                 origin = "任务"
                 row.setToolTip(origin + "\n" + task["title"] + ("\n" + task.get("notes", "") if task.get("notes") else ""))
                 task_list.addItem(row)
+                card = self._create_task_row_widget(task_list, row, task, project, can_edit)
+                task_list.setItemWidget(row, card)
             if not group:
                 task_list.addItem("暂无任务")
                 task_list.item(0).setFlags(Qt.ItemFlag.NoItemFlags)
             task_list.blockSignals(False)
             self.task_edit_buttons[source].setEnabled(False)
+
+    def _create_task_row_widget(self, task_list, item, task, project, can_edit):
+        card = QFrame()
+        card.setObjectName("ProjectTaskItemCard")
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(10)
+
+        t = tokens()
+        status = "done" if task.get("done") else task["status"]
+        icon_num = 9 if status == "done" else 15 if status == "active" else 13
+        icon_color = t["success"] if status == "done" else t["accent"] if status == "active" else t["muted"]
+        icon_label = QLabel()
+        icon_label.setPixmap(nav_icon(icon_num, icon_color).pixmap(18, 18))
+        icon_label.setFixedSize(20, 20)
+        layout.addWidget(icon_label, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+        info_layout = QVBoxLayout()
+        info_layout.setSpacing(2)
+        info_layout.setContentsMargins(0, 0, 0, 0)
+
+        title_label = QLabel(task.get("title", "（无标题）"))
+        title_label.setObjectName("ProjectTaskItemTitle")
+        title_label.setWordWrap(False)
+        info_layout.addWidget(title_label)
+
+        state_label_str = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
+        due_str = task.get("occurrence_day") or task.get("due_date") or "未设置日期"
+        meta_label = QLabel(f"{state_label_str} · {due_str}")
+        meta_label.setObjectName("ProjectTaskItemMeta")
+        info_layout.addWidget(meta_label)
+
+        layout.addLayout(info_layout, 1)
+
+        status_btn = QToolButton()
+        status_btn.setObjectName("ProjectTaskItemStatusBtn")
+        status_btn.setProperty("taskStatus", status)
+        status_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        status_btn.setCursor(Qt.CursorShape.PointingHandCursor if can_edit else Qt.CursorShape.ArrowCursor)
+        status_btn.setEnabled(can_edit and not self.saving)
+
+        status_display = "已完成" if status == "done" else "进行中" if status == "active" else "未开始"
+        status_btn.setText(status_display)
+
+        if can_edit:
+            menu = QMenu(status_btn)
+            menu.setObjectName("ProjectTaskStatusMenu")
+            is_repeat = bool(task.get("repeat"))
+
+            options = [
+                ("○ 待打卡", "planned", 13, t["muted"]),
+                ("✓ 本日已完成", "done", 9, t["success"]),
+            ] if is_repeat else [
+                ("○ 未开始", "planned", 13, t["muted"]),
+                ("● 进行中", "active", 15, t["accent"]),
+                ("✓ 已完成", "done", 9, t["success"]),
+            ]
+
+            for label_text, val, ic_num, ic_col in options:
+                act = menu.addAction(label_text)
+                act.setIcon(nav_icon(ic_num, ic_col))
+                act.triggered.connect(lambda _checked=False, v=val, tsk=dict(task): self.set_shared_task_status(tsk, v))
+
+            menu.addSeparator()
+            act_detail = menu.addAction("编辑状态及备注...")
+            act_detail.triggered.connect(lambda _checked=False, tsk=dict(task): self.open_shared_task_status_dialog(tsk))
+
+            status_btn.setMenu(menu)
+            status_btn.pressed.connect(lambda: task_list.setCurrentItem(item))
+        else:
+            status_btn.setToolTip("项目已归档，状态只读" if project and project.get("state") == "archived" else "")
+
+        layout.addWidget(status_btn, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+        def on_mouse_press(event):
+            task_list.setCurrentItem(item)
+            QFrame.mousePressEvent(card, event)
+
+        def on_double_click(event):
+            task_list.setCurrentItem(item)
+            self.edit_shared_task()
+
+        card.mousePressEvent = on_mouse_press
+        card.mouseDoubleClickEvent = on_double_click
+
+        return card
+
+    def set_shared_task_status(self, task, new_status):
+        if self.saving:
+            return
+        project = self.selected()
+        if not project or project.get("state") != "active":
+            return
+        current_status = "done" if task.get("done") else task.get("status")
+        if new_status == current_status:
+            return
+        self.saving = True
+        def operation(context):
+            context.checkpoint()
+            return ActionCenter(self.window.store).set_project_task_status(
+                task["id"], new_status, expected=task, day=task.get("occurrence_day"))
+        def saved(_result):
+            self._sync_project_task_backup(task["project_id"])
+            self.refresh_project_task_views()
+        identity = self.window.submit(None, "编辑项目任务状态", operation, saved, persist_result=False)
+        def released(finished, *_):
+            if finished != identity:
+                return
+            self.window.task_completed.disconnect(released)
+            self.saving = False
+        self.window.task_completed.connect(released)
+
+    def open_shared_task_status_dialog(self, task):
+        project = self.selected()
+        if task and project and project.get("state") == "active" and not self.saving:
+            dialog = ProjectTaskStatusDialog(self, {**task, "done": task.get("done", task["status"] == "done")})
+            try:
+                dialog.exec()
+            finally:
+                dialog.deleteLater()
 
     def selected_shared_task(self):
         row = self.task_lists["tasks"].currentItem()
@@ -1289,13 +1425,8 @@ class ProjectPage(QWidget):
 
     def edit_shared_task_status(self):
         task = self.selected_shared_task()
-        project = self.selected()
-        if task and project and project.get("state") == "active" and not self.saving:
-            dialog = ProjectTaskStatusDialog(self, {**task, "done": task.get("done", task["status"] == "done")})
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+        if task:
+            self.open_shared_task_status_dialog(task)
 
     def change_project_task_status(self, row, combo, *, on_saved=None, on_released=None):
         if self.saving:

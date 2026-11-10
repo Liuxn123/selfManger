@@ -3,7 +3,7 @@ from uuid import uuid4
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QPushButton, QCheckBox, QFileDialog
+from PySide6.QtWidgets import QPushButton, QCheckBox, QFileDialog, QToolButton
 from selfManger.ui.projects import ProjectInfoDialog
 from tests import test_project_task_interactions as fixture
 from tests.support import evidence_root
@@ -52,7 +52,14 @@ class ProjectCompactTests(unittest.TestCase):
         page.overview.task_shortcut.click()
         self.assertIs(page.documents.currentWidget(), page.task_page)
         self.assertEqual(page.task_lists["tasks"].count(), 5)
+        item0 = page.task_lists["tasks"].item(0)
+        card0 = page.task_lists["tasks"].itemWidget(item0)
+        status_btn0 = card0.findChild(QToolButton, "ProjectTaskItemStatusBtn")
+        self.assertIsNotNone(status_btn0)
+        self.assertEqual(status_btn0.text(), "进行中")
         page.documents.setCurrentWidget(page.overview)
+        self.assertGreaterEqual(page.overview.side_sections.indexOf(page.overview.milestones_card), 0)
+        self.assertEqual(page.overview.main_sections.indexOf(page.overview.milestones_card), -1)
         browse = next(b for b in page.overview.documents_card.findChildren(QPushButton) if b.text() == '浏览资料 →')
         browse.click()
         self.assertIs(page.documents.currentWidget(), page.project_material_page)
