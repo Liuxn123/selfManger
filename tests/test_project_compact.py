@@ -3,7 +3,8 @@ from uuid import uuid4
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QPushButton, QCheckBox, QFileDialog, QToolButton
+from PySide6.QtCore import QObject, QEvent
+from PySide6.QtWidgets import QPushButton, QCheckBox, QFileDialog, QToolButton, QWidget
 from selfManger.ui.projects import ProjectInfoDialog
 from tests import test_project_task_interactions as fixture
 from tests.support import evidence_root
@@ -19,6 +20,31 @@ class ProjectCompactTests(unittest.TestCase):
     settle = fixture.ProjectTaskInteractionTests.settle
     close_window = fixture.ProjectTaskInteractionTests.close_window
     seed = fixture.ProjectTaskInteractionTests.seed
+
+    def test_startup_only_shows_the_main_window(self):
+        shown = []
+
+        class ShowObserver(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
+                    shown.append(obj)
+                return False
+
+        observer = ShowObserver()
+        self.app.installEventFilter(observer)
+        try:
+            window = self.make_window()
+            self.assertEqual(shown, [window])
+            page = window.project_page
+            self.assertFalse(page.obsidian_button.isWindow())
+            self.assertFalse(page.obsidian_button.isHidden())
+            overview = page.overview
+            for card in (overview.brief_card, overview.summary_card, overview.tasks_card,
+                         overview.documents_card, overview.properties_card,
+                         overview.milestones_card, overview.activity_card):
+                self.assertFalse(card.isWindow())
+        finally:
+            self.app.removeEventFilter(observer)
 
     def test_summary_navigation_archive_reactivation_and_layout(self):
         window, page, workspace, identity = self.seed()

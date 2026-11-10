@@ -301,7 +301,9 @@ class ProjectOverview(QWidget):
         self._arrange_cards()
 
     def card(self, title, icon, action=None, callback=None, title_widget=None, scrollable=False):
-        frame = QFrame()
+        # Cards may change visibility before their column layout is populated.
+        # Keep them owned by the overview so they never appear as separate windows.
+        frame = QFrame(self)
         frame.setObjectName("ProjectOverviewCard")
         frame.setMinimumWidth(0)
         frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)

@@ -50,7 +50,7 @@ macOS / Linux：激活虚拟环境后 `python -m pip install -e . && python -m s
 
 `.venv` 是本机环境，不随项目迁移。当前本机环境的基础解释器来自 Codex 运行时缓存；换电脑或缓存失效时，用自己安装的 Python 3.11+ 按上述步骤重新创建虚拟环境并安装依赖，不要复制旧 `.venv`。运行依赖由 `pyproject.toml` 声明，打包依赖见 `requirements-build.txt`。
 
-Windows 源码启动可双击 `start.cmd`，默认进入“工作台”。源码目录可放置不纳入 Git 的本机配置 `local-config.json` 指定数据位置；`--data-dir` 和 `SELFMANGER_DATA_DIR` 可分别通过命令行或环境变量覆盖本机配置。启用 `require_existing_database: true` 时，若指定数据库不存在，应用会报错而不创建空数据库。没有本机配置时使用平台用户数据目录；便携 exe 默认将数据放在程序目录旁的 `data`，不读取源码本机配置；可通过 `--startup-page plan` 进入“计划”。
+Windows 源码启动可双击 `start.cmd`，默认进入“工作台”。桌面快捷方式建议直接以 `.venv\Scripts\pythonw.exe` 运行根目录 `start.pyw`，避免批处理的命令行窗口闪屏。源码目录可放置不纳入 Git 的本机配置 `local-config.json` 指定数据位置；`--data-dir` 和 `SELFMANGER_DATA_DIR` 可分别通过命令行或环境变量覆盖本机配置。启用 `require_existing_database: true` 时，若指定数据库不存在，应用会报错而不创建空数据库。没有本机配置时使用平台用户数据目录；便携 exe 默认将数据放在程序目录旁的 `data`，不读取源码本机配置；可通过 `--startup-page plan` 进入“计划”。
 
 第一次打开：
 

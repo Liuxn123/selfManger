@@ -625,7 +625,6 @@ class ProjectPage(QWidget):
         hero_text.addWidget(self.project_name)
         hero_text.addWidget(self.project_identity)
         hero_heading.addLayout(hero_text, 1)
-        self.obsidian_button.show()
         self.edit_project_info_button = QPushButton("编辑项目")
         self.edit_project_info_button.clicked.connect(self.edit_project_info)
         hero_heading.addWidget(self.edit_project_info_button, 0, Qt.AlignmentFlag.AlignTop)
@@ -711,6 +710,8 @@ class ProjectPage(QWidget):
             action.setObjectName("ProjectHeaderLink")
             hero_actions.addWidget(action)
         hero_layout.addLayout(hero_actions)
+        # Show only after the layout has attached the button to the hero.
+        self.obsidian_button.show()
         hero.body_grid = self.hero_body_layout
         hero.description_widget = self.hero_description
         hero.facts_widget = self.hero_facts
