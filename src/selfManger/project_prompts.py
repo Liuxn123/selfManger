@@ -1,44 +1,125 @@
-"""Concise onboarding instructions shared by project files and copy dialogs."""
+"""Versioned project guidance shared by copy dialogs and generated files."""
 from __future__ import annotations
 
+CONVENTION_VERSION = "2026-11-v1"
 
-TASK_FORMAT = """## 任务与项目协作资料
+MAIN_PROMPT = """请接手项目「{{NAME}}」（{{ID}}）。
+项目真实目录：{{PATH}}。
 
-- 项目业务任务由 selfManger 项目“任务”页保存到 SQLite；请在那里创建或编辑应用任务。不要创建或维护 TASKS-AI.md / TASKS-MANUAL.md 作为应用任务副本。
-- `agent/TASKS.md` 仅记录 Agent 的开发执行事项与交接，不是应用任务数据库；需要用户决定的新增业务任务先在回复中提出。
-- 已有 TASKS-AI.md / TASKS-MANUAL.md 是历史资料。不得覆盖或持续同步；应用不再提供旧分表导入或同步；已有数据库任务统一转换为可编辑任务。
-- 里程碑与可验证验收条件写入 MILESTONES.md；当前阶段写入 STATUS.md，实质进展追加 HANDOFF.md。
+1. 读取上下文
+先遵守适用的 AGENTS.md，再读取 agent/README.md，
+按其中的顺序读取项目背景、长期决策、当前状态、任务清单和近期交接。
+业务资料按本轮需要读取。
+
+2. 确定本轮行动
+- 用户有明确需求时，以本轮需求为准，并遵守已有授权。
+- 本轮需求为空时，执行 TASKS.md 中按清单顺序的第一项「可执行」任务
+  （状态为待办或进行中，且无阻塞）。
+- 没有可执行任务时，说明缺少什么，不自行扩展工作范围。
+
+3. 按规划状态处理
+以 STATUS.md 的「当前阶段」和「规划状态」为准，
+不凭文件创建时间或自身判断认定项目刚创建、规划已经可用。
+字段缺失或值不在规定取值内时，按「草案」处理。
+
+规划状态为「草案」时：
+- 现有任务与里程碑是待核实内容，不直接当作实施依据。
+- 核对目标、范围、验收条件和近期行动，
+  区分「用户明确要求」「已核实事实」「待确认假设」。
+- 能从项目资料核实的自行核实；影响方向的关键问题再向用户提问。
+- 向用户展示规划摘要并请求确认。摘要包含：目标、范围与不做事项、
+  验收条件、阶段里程碑、近期任务前三项、待确认假设。
+- 只有用户在看到摘要后明确同意（如「确认」「可以，就这样」），才视为规划确认。
+- 本轮需求本身已明确给出范围与验收要求时，仅视为该范围的授权，
+  不据此确认整个项目规划。
+  含糊回复（「嗯」「再看看」）、用户创建项目时填写的一句目标，都不算确认。
+- 确认后：补全 PROJECT.md、MILESTONES.md、TASKS.md，
+  将 STATUS.md 规划状态改为「已确认」并写入确认记录，
+  再把对应规划任务（新项目为 T-001）标为「已完成」。
+- 尚未确认时：对应规划任务（新项目为 T-001）标为「待用户确认」，STATUS.md 保持「草案」。
+- 不得自行确认草案。
+- 本轮仅为核对与确认时，不修改业务代码。
+
+规划状态为「已确认」时：
+- 沿用与本轮相关的规划推进，不重复规划整个项目。
+- 发现需求变化、事实冲突或验证失败时，说明影响并调整相关部分。
+- 涉及目标、范围或验收条件的重大变更，在用户确认前
+  把规划状态改回「草案」，并在 HANDOFF.md 写明原因。
+
+4. 资料职责
+PROJECT.md 稳定背景；MEMORY.md 只存已验证的长期决策与经验；
+STATUS.md 当前阶段、规划状态、阻塞；
+TASKS.md 执行任务、顺序、验收条件、状态、证据，是「下一步」的唯一来源；
+MILESTONES.md 阶段成果与验收条件，草案须标注；
+HANDOFF.md 追加当轮实际改动与验证证据，不列下一步。
+其他文件提到后续行动时，引用 TASKS.md 的任务编号。
+状态字段只使用模板中规定的取值。
+应用业务任务以 selfManger 的 SQLite 为准；
+不修改自动生成的任务快照，不建立重复的业务任务清单。
+
+5. 执行与收尾
+- 遵守本轮范围和项目已有授权，保留用户内容、任务编号与完成状态。
+- 创建前先查重。
+- 提交、合并等操作以 AGENTS.md 中的项目授权为准；没有明确授权时不提交。
+- 只要求了解、分析或文档时，不自动安装、启动或修改业务代码。
+- 按变更风险完成必要验证；不把计划、推测或未执行的检查写成已验证结果。
+- 有实质进展时更新相关任务与 STATUS.md，并向 HANDOFF.md 追加记录；
+  没有变化的文件不重复更新。
+- 收尾说明：实际完成、验证结果、未完成事项；需要说明下一步时引用任务编号。
+
+本轮需求：
+（可留空；留空时按 TASKS.md 顺序推进。新项目先核对目标并请你确认规划。）
+"""
+
+REVIEW_SHORTCUT = """项目盘点与重规划：
+对照 PROJECT.md、MILESTONES.md、TASKS.md 与项目实际文件、代码和运行结果，
+列出差距：已完成但未记录、已记录但未完成、目标或范围已变化的部分。
+给出调整后的规划摘要并请我确认。
+确认前，STATUS.md 规划状态设为「草案」，不修改业务代码。
+确认后更新相关文件，保留已有任务编号与完成状态。
+"""
+
+ACCEPTANCE_SHORTCUT = """阶段验收：验收里程碑 {{里程碑编号}}。
+逐项对照 MILESTONES.md 中的验收条件，查找并检查实际证据（文件、测试、运行结果）。
+输出：每项条件的结论与证据、缺口、总体结论。
+结论写入 HANDOFF.md。里程碑状态改为「已验收」需要我明确同意；
+有缺口时在 TASKS.md 新增对应任务，并关联该里程碑编号。
+验收期间不修改业务代码。
 """
 
 AGENT_WORKFLOW = """## 项目协作约定
 
-1. 先读 AGENTS.md → agent/PROJECT.md → agent/MEMORY.md → agent/STATUS.md → agent/TASKS.md → HANDOFF.md 最近两条或末尾 120 行，再按需读业务资料。遵守适用上层规则，不扩大本轮授权。
-2. PROJECT 保存稳定项目背景；MEMORY 只存经验证的长期决策与经验。STATUS 是现状真源，TASKS 指向唯一任务清单，HANDOFF 追加证据；README 只导航。复用已有编号，创建前查重，保留用户内容和已完成状态。
-3. 规划时实际补充 MILESTONES.md：使用“| 状态 | 里程碑 | 目标日期 |”记录阶段成果和验收，新阶段填待开始，未知日期填待定。Agent 开发行动记录在 TASKS.md；应用业务任务通过 selfManger 项目任务页管理，不生成 Markdown 副本。
-4. 开始说明目标与验收，执行中汇报重要变化；有实质进展更新 STATUS、任务清单并追加 HANDOFF。只有形成会影响未来工作的稳定决策时才更新 MEMORY；会改变接手理解的项目信息才更新 PROJECT。收尾列实际改动、验证、未完成与下一步，不把计划当作已执行结果。
-5. 只读/只写文档的要求优先：不自动安装、启动或改业务代码。仅处理本项目及授权依赖，不读凭据，不自动提交、推送或发布；并发按规则 CLAIM/RELEASE，归档项目先恢复后推进。
-""" + "\n" + TASK_FORMAT
+- 先遵守适用 AGENTS.md，再按 agent/README.md 的唯一读取顺序接续。
+- 当前阶段、规划状态与确认依据以 STATUS.md 为准；字段缺失或非法按草案核实。
+- 草案经用户看到规划摘要并明确确认后才改为已确认；未确认的规划任务停在待用户确认。
+- 下一步行动只在 agent/TASKS.md 维护；其他文件只引用任务编号。
+- PROJECT 保存稳定背景；MEMORY 只存已验证的长期决策；HANDOFF 追加实际事实与证据。
+- 本轮需求为空时执行 TASKS 中首项待办或进行中且无阻塞的任务；草案仅核对规划，不直接实施。
+- 项目隔离，保留用户内容，创建前查重，不读凭据；并发按适用规则 CLAIM/RELEASE。
+- 只读或文档要求优先，不自动安装、启动或改业务代码。归档项目先恢复后推进。
+- 提交、合并遵守项目明确授权；未授权不自动提交，不自动推送或发布。
+"""
+
+TASK_FORMAT = """## 任务与项目协作资料
+
+- Agent 执行事项与顺序以 agent/TASKS.md 为准，它是下一步行动的唯一来源。
+- 应用业务任务以 selfManger 的 SQLite 为准；任务/项目任务.md 为单向快照，不直接修改。
+- 不创建 TASKS-AI.md / TASKS-MANUAL.md 或其他重复业务任务清单；历史文件保留。
+- 里程碑记录阶段成果及验收条件；STATUS 不列任务明细；HANDOFF 不另列下一步。
+"""
+AGENT_WORKFLOW += "\n" + TASK_FORMAT
 
 
-def _steps(initial: bool) -> str:
-    if initial:
-        return ("核对已有文件与 STATUS 目标，补充范围、验收、阶段里程碑和最小行动清单；"
-                "更新 STATUS 与 HANDOFF。保留项目编号和现有文档，未知事项标待补。")
-    return ("核对当前状态与最近交接，确认未完成事项和验证缺口；按本轮需求继续已授权工作，"
-            "不重做已验收内容，保留原任务编号并补充证据。")
-
-
-def project_prompt(name: str, identity: str, directory: str, *, initial: bool) -> str:
-    purpose = "新项目初始化" if initial else "已有项目接手"
-    return (f"请处理项目「{name}」（{identity}）的{purpose}。\n项目目录：{directory}\n\n"
-            + AGENT_WORKFLOW + "\n## 本轮工作\n\n" + _steps(initial)
-            + "\n\n本轮具体需求：以用户消息为准。若只要求了解和文档，写概览、运行说明与学习路线，"
-              "将安装和首次运行列为待验证阶段，本轮不执行。\n")
+def project_prompt(name: str, identity: str, directory: str) -> str:
+    text = MAIN_PROMPT
+    for key, value in {"NAME": name, "ID": identity, "PATH": directory}.items():
+        text = text.replace("{{" + key + "}}", value)
+    return "约定版本：" + CONVENTION_VERSION + "\n\n" + text
 
 
 def prompt_document() -> str:
-    return ("# {{NAME}} AI 提示词\n\n项目：{{ID}}\n目录：{{PATH}}\n\n"
-            "按用途复制下方短提示词交给 AI，并附上本轮需求；共同约定见本页，现状读取 STATUS。\n\n"
-            "## 新项目初始化\n\n请先读项目 AGENTS.md 与本页协作约定。" + _steps(True)
-            + "\n\n## 已有项目接手\n\n请先读项目 AGENTS.md 与本页协作约定。" + _steps(False)
-            + "\n\n" + AGENT_WORKFLOW)
+    return ("# {{NAME}} AI 提示词\n\n## 接手项目（唯一日常入口）\n\n```text\n"
+            + project_prompt("{{NAME}}", "{{ID}}", "{{PATH}}") + "```\n\n"
+            + "## 可选快捷指令\n\n将所需指令填入主提示词的本轮需求，不要同时执行全部指令。\n\n"
+            + "### 项目盘点与重规划\n\n```text\n" + REVIEW_SHORTCUT + "```\n\n"
+            + "### 阶段验收\n\n```text\n" + ACCEPTANCE_SHORTCUT + "```\n")

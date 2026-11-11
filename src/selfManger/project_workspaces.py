@@ -708,6 +708,13 @@ class ProjectWorkspace:
             path = self.path(item["path"] + "/agent/MILESTONES.md")
             if self.read(path) != expected_text:
                 raise UserError("里程碑文档已被其他程序修改，请刷新后重试；文档未覆盖。")
+            from .project_read_models import milestone_rows
+            row = next((row for row in milestone_rows(expected_text)
+                        if row["line_number"] == line_number), None)
+            if row and row.get("acceptance_schema"):
+                if not row["status_editable"]:
+                    raise UserError("草案或缺少验收证据的里程碑不能直接验收；请先核对规划并补充证据。")
+                new_status = "已验收" if completed else "未开始"
             raw = path.read_bytes()
             has_bom = raw.startswith(b"\xef\xbb\xbf")
             source = raw.decode("utf-8-sig")
@@ -1100,17 +1107,23 @@ class ProjectWorkspace:
                 self.path(relative + "/" + directory).mkdir(parents=True, exist_ok=True)
             for filename in ("README.md", "STATUS.md", "TASKS.md", "HANDOFF.md", "MILESTONES.md", "PROJECT.md", "MEMORY.md", "AGENTS.md", "CLAUDE.md", "PROMPTS.md"):
                 existing = self.path("agent/templates/" + filename)
-                text = self.read(existing) if existing.is_file() else default_template(filename)
+                # Keep project-specific rule entry templates; managed documents use
+                # one versioned built-in contract. Never rewrite workspace sources.
+                use_entry_template = filename in {"AGENTS.md", "CLAUDE.md"} and existing.is_file()
+                text = self.read(existing) if use_entry_template else default_template(filename)
                 if filename == "AGENTS.md" and not any(heading in text for heading in (
                         "## AI 任务接续与动态汇报", "## 项目协作约定")):
                     text = text.rstrip() + "\n\n" + AGENT_WORKFLOW
                 if filename == "README.md" and "PROMPTS.md" not in text:
-                    text = text.rstrip() + "\n\nAI 首次初始化或接手时使用 [AI 提示词](PROMPTS.md)；每次实质任务按项目规则汇报并更新状态、任务与交接。\n"
+                    text = text.rstrip() + "\n\nAI 接手时使用 [AI 提示词](PROMPTS.md)；每次实质任务按项目规则汇报并更新状态、任务与交接；下一步只维护 TASKS。\n"
                 if filename == "README.md" and "agent/PROJECT.md" not in text:
                     text = text.rstrip() + "\n\n稳定背景：[项目上下文](PROJECT.md) · [长期记忆](MEMORY.md)；阶段状态与进度以 STATUS 为准。\n"
                 for key, value in {"NAME": name, "DATE": today(), "ID": identity, "STATE": layout["initial_state"], "GOAL": goal,
                                    "PATH": str(target), "VAULT": str(self.root / entry) if entry else "无（只保留索引）",
-                                   "WORKSPACE": str(self.root), "PROJECT_TYPE": selection["project_type"],
+                                   "WORKSPACE": str(self.root), "CREATED_DIRECTORIES": "、".join((*layout["management_directories"], *selection["project_directories"])),
+                                   "DIRECTORY_DESCRIPTION": "管理目录：" + "、".join(layout["management_directories"]) + "；业务目录：" + ("、".join(selection["project_directories"]) or "无"),
+                                   "COPIED_SKILLS": "、".join(entry["name"] for entry in selection["skills"]) or "未选择",
+                                   "PROJECT_TYPE": selection["project_type"],
                                    "TECHNOLOGY_STACK": selection["technology_stack"]}.items():
                     text = text.replace("{{" + key + "}}", value)
                 if not entry and filename in {"AGENTS.md", "HANDOFF.md", "MILESTONES.md"}:
@@ -1118,7 +1131,7 @@ class ProjectWorkspace:
                 if filename == "AGENTS.md":
                     text += initialization_rules
                 if filename == "HANDOFF.md":
-                    text += ("\n- 初始化模板：" + selection["template"]["name"]
+                    text += ("\n- 创建模板：" + selection["template"]["name"]
                              + f"；Skills {len(selection['skills'])} 项安装到 Codex 与 Claude Code 项目级发现目录。"
                              + "选择见 `.selfManger/config.json`；实际 Agent 会话加载效果尚未实测。\n")
                 if filename == "CLAUDE.md":
@@ -1343,7 +1356,8 @@ class ProjectWorkspace:
                 for key, value in {"ID": item["id"], "NAME": item["name"], "PATH": str(directory),
                                    "VAULT": str(self.root / item["vault_entry"]) if item.get("vault_entry") else "无（只保留索引）",
                                    "GOAL": "待补充", "DATE": today(), "STATE": field(self.read(directory / "agent/STATUS.md"), "status") or "active",
-                                   "PROJECT_TYPE": "待补充", "TECHNOLOGY_STACK": "待补充"}.items():
+                                   "PROJECT_TYPE": "待补", "TECHNOLOGY_STACK": "待补",
+                                   "DIRECTORY_DESCRIPTION": "待补"}.items():
                     text = text.replace("{{" + key + "}}", value)
                 if relative == "AGENTS.md":
                     text += "\n" + AGENT_WORKFLOW
@@ -1383,23 +1397,17 @@ class ProjectWorkspace:
         """Keep legacy callers from moving a project directory."""
         raise UserError("项目归档只切换 STATUS 状态，不支持移动目录。")
 def default_template(filename: str) -> str:
-    if filename == "CLAUDE.md":
-        return "# {{NAME}} 项目 Agent 入口\n\n本项目公共规则与协作上下文见 [AGENTS.md](AGENTS.md)。\n\n@AGENTS.md\n@agent/PROJECT.md\n@agent/MEMORY.md\n@agent/STATUS.md\n@agent/HANDOFF.md\n"
-    if filename == "PROJECT.md":
-        return "---\ntitle: \"{{NAME}} 项目上下文\"\nproject_id: {{ID}}\ntype: project-context\n---\n\n# {{NAME}} 项目上下文\n\n- 项目编号：{{ID}}\n- 项目目标：{{GOAL}}\n- 项目类型：{{PROJECT_TYPE}}\n- 技术栈：{{TECHNOLOGY_STACK}}\n- 完整路径：`{{PATH}}`\n\n## 目录与运行方式\n\n待补充；以仓库现有文件和实际验证为准。\n\n## 架构边界\n\n记录稳定事实和长期约束；阶段进度写入 `STATUS.md`，开发交接写入 `HANDOFF.md`。\n"
-    if filename == "MEMORY.md":
-        return "---\ntitle: \"{{NAME}} 长期记忆\"\nproject_id: {{ID}}\ntype: project-memory\n---\n\n# {{NAME}} 长期记忆\n\n只记录经过验证、会影响后续工作的决策与经验。当前进度写在 `STATUS.md`，逐次结果写在 `HANDOFF.md`。无新增稳定记忆时保持不变。\n"
+    from .project_templates import DOCUMENT_BODIES
+
     if filename == "PROMPTS.md":
         return prompt_document()
-    if filename == "AGENTS.md":
-        return "# {{ID}} — {{NAME}} 项目规则\n\n- 当前完整目录：`{{PATH}}`。\n- Obsidian 入口：`{{VAULT}}`。\n- 先读 `agent/PROJECT.md`、`agent/MEMORY.md`、`agent/STATUS.md`、`agent/TASKS.md` 和 `agent/HANDOFF.md` 最近两条。\n- 项目之间隔离；保留原文与用户修改，不写凭据，不自动提交发布。\n- 状态以 STATUS 为准，任务以 TASKS 为准，日志追加 HANDOFF。\n"
-    kinds = {"README.md": "project-agent-index", "STATUS.md": "project-status", "TASKS.md": "project-tasks", "HANDOFF.md": "project-handoff", "MILESTONES.md": "project-milestones"}
-    front = "---\ntitle: \"{{NAME}} " + filename + "\"\ncreated: {{DATE}}\nupdated: {{DATE}}\nstatus: " + ("{{STATE}}" if filename == "STATUS.md" else "active") + "\ntype: " + kinds[filename] + "\nproject_id: {{ID}}\ntags: [project, agent]\n---\n\n"
-    contents = {
-        "README.md": "# {{NAME}} 接续入口\n\n先读 [项目规则](../AGENTS.md) → [当前状态](STATUS.md) → [Agent 协作任务](TASKS.md) → [日志与交接](HANDOFF.md)。\n项目业务任务以主 SQLite 为准，Markdown 备份位于 `任务/项目任务.md`；本文件只记录 Agent 协作任务。\n\n阶段成果与验收写入 [MILESTONES.md](MILESTONES.md)；用户要求初始化或规划时，AI 应编写里程碑草案，保留用户已有内容和完成状态。\n",
-        "STATUS.md": "# {{NAME}} 当前状态\n\n## 目标与验收\n- 目标：{{GOAL}}\n- 验收条件：待补。\n\n## 当前进度\n- 生命周期：{{STATE}}\n- 当前阶段：待明确。\n- 下一步：明确验收条件并选择第一项任务。\n- 阻塞：待补。\n- 任务入口：[TASKS.md](TASKS.md)。\n\n## 备份与恢复\n- 备份与恢复验证：未验证。\n",
-        "TASKS.md": "# {{NAME}} Agent 协作任务清单\n\n记录 Agent 的开发任务、检查结论和交接事项，按状态维护并保留历史。\n\n项目业务任务由主 SQLite 管理，项目目录中的 `任务/项目任务.md` 是自动生成的查看/备份快照；它不会回写数据库。个人计划与待办只保存在 SQLite，不复制到该项目文件。应用任务不再区分AI与手工，统一在任务页创建、编辑及修改完成状态。\n\n阶段成果与可验证验收条件写入 [项目里程碑](MILESTONES.md)。\n",
-        "HANDOFF.md": "# {{NAME}} 日志与交接\n\n按时间追加，保留历史。记录实际改动、验证、未完成和下一步。\n\n## {{DATE}} — 初始化\n- 目标：{{GOAL}}\n- 已做：建立管理结构。业务、备份与运行环境未验证。\n- 下一步：明确验收条件。\n",
-        "MILESTONES.md": "# {{NAME}} 项目里程碑\n\n记录阶段成果与可验证的验收条件。应用任务在 selfManger 项目页管理；Agent 协作事项记录在 TASKS.md。用户要求初始化或制定计划时，AI 应在此编写草案；已有内容和用户完成状态须保留，不擅自标记完成。新规划状态填待开始，未知日期填待定，待确认说明写在表外。应用从此文档读取里程碑。\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n",
-    }
-    return front + contents[filename]
+    body = DOCUMENT_BODIES[filename]
+    if filename in {"AGENTS.md", "CLAUDE.md"}:
+        return body
+    kind = "project-" + {"PROJECT.md": "context", "MEMORY.md": "memory",
+                        "README.md": "agent-index"}.get(filename, filename.removesuffix(".md").lower())
+    state = "{{STATE}}" if filename == "STATUS.md" else "active"
+    front = (f'---\ntitle: "{{{{NAME}}}} {filename}"\ncreated: {{{{DATE}}}}\nupdated: {{{{DATE}}}}\n'
+             f'status: {state}\ntype: {kind}\nproject_id: {{{{ID}}}}\n'
+             'convention_version: 2026-11-v1\n---\n\n')
+    return front + body

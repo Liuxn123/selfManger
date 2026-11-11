@@ -171,7 +171,7 @@ def validate_selection(value: dict | None, *, check_sources=False, layout=None) 
     if len(rules) + sum(map(len, template["files"].values())) > 500_000:
         raise UserError("选定规范和模板文件内容总计不能超过 500000 字符。")
     project_type = _text(value.get("project_type", "通用项目"), "项目类型", 80).strip() or "通用项目"
-    technology_stack = _text(value.get("technology_stack", "待补充"), "开发技术栈", 240).strip() or "待补充"
+    technology_stack = _text(value.get("technology_stack", "待补"), "开发技术栈", 240).strip() or "待补"
     profile = PROJECT_TYPE_PROFILES.get(project_type, "general")
     layout = layout or load_project_defaults()
     allowed = layout["management_directories"]
@@ -245,7 +245,7 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
               "template": {"id": selection["template"]["id"], "name": selection["template"]["name"],
                            "files": list(selection["template"]["files"])},
               "rules": {"path": "AGENTS.md"}, "skills": []}
-    lines = ["# 项目初始化资源", "", "选中的 Skills 安装到项目级 Agent Skills 发现目录。复制不会修改原有技能或全局 Agent 配置。",
+    lines = ["# 项目创建资源", "", "选中的 Skills 安装到项目级 Agent Skills 发现目录。复制不会修改原有技能或全局 Agent 配置。",
              "Codex 从 AGENTS.md 与 .agents/skills 接入；Claude Code 从 CLAUDE.md 导入共享规则并发现 .claude/skills。其他 Agent 请手动指定文件或使用已有规则配置。",
              "项目技能副本可随项目迁移；技能来源记录迁移后请核对。", "", "## 项目 Skills 副本", ""]
     for kind in ("skills",):
@@ -269,7 +269,7 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
     from .project_task_backup import render_project_task_backup
     files["任务/项目任务.md"] = render_project_task_backup(replacements["ID"], replacements["NAME"], [])
     rules = "\n\n" + render(selection["rules"]).strip() + "\n\n## selfManger项目配置\n\n"
-    rules += "- 初始化选择见 [.selfManger/config.json](.selfManger/config.json)。\n"
+    rules += "- 创建选择见 [.selfManger/config.json](.selfManger/config.json)。\n"
     rules += "- 已选 Skills 见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取；目标 Agent 的实际发现/加载行为需按支持范围验证。\n"
     if selection["skills"]:
         rules += "\n### 项目内 Skills\n\n已安装的项目级技能可由 Codex 与 Claude Code 按各自项目目录规则发现；请按本轮任务需要加载对应 SKILL.md，不要预先读取无关技能。\n"

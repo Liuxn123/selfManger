@@ -86,6 +86,80 @@ class InitializationTests(unittest.TestCase):
         self.assertIn("Skills 1 项安装到 Codex 与 Claude Code 项目级发现目录", handoff)
         self.assertIn("实际 Agent 会话加载效果尚未实测", handoff)
 
+    def test_new_project_has_draft_contract_and_single_action_source(self):
+        from selfManger.project_prompts import project_prompt
+        from selfManger.project_read_models import milestone_rows
+        result = self.workspace.create("就绪项目", "交付目标原文", False, self.context)
+        directory = Path(result["directory"])
+        docs = {name: (directory / "agent" / name).read_text(encoding="utf-8")
+                for name in ("STATUS.md", "TASKS.md", "MILESTONES.md", "HANDOFF.md", "PROJECT.md", "PROMPTS.md")}
+        self.assertIn("- 当前阶段：刚创建", docs["STATUS.md"])
+        self.assertIn("- 规划状态：草案", docs["STATUS.md"])
+        self.assertIn("- 规划确认记录：无", docs["STATUS.md"])
+        self.assertIn("### T-001", docs["TASKS.md"])
+        self.assertIn("用户已明确同意该摘要", docs["TASKS.md"])
+        self.assertIn("待用户确认", docs["TASKS.md"])
+        self.assertEqual(milestone_rows(docs["MILESTONES.md"]), [])
+        self.assertIn("交付目标原文", docs["PROJECT.md"])
+        self.assertIn("技术栈：待补", docs["PROJECT.md"])
+        self.assertIn("管理目录：agent", docs["PROJECT.md"])
+        self.assertIn("- 实际创建：agent", docs["HANDOFF.md"])
+        self.assertIn("- 已复制 Skills：未选择", docs["HANDOFF.md"])
+        for name, text in docs.items():
+            if name != "PROMPTS.md":
+                self.assertNotIn("{{", text, name)
+            if name in {"STATUS.md", "HANDOFF.md"}:
+                self.assertNotIn("- 下一步：", text)
+        prompt = project_prompt("就绪项目", result["project_id"], str(directory))
+        self.assertIn("```text\n" + prompt + "```", docs["PROMPTS.md"])
+        self.assertIn("不据此确认整个项目规划", prompt)
+        self.assertIn("第一项「可执行」任务", prompt)
+
+    def test_legacy_workspace_bodies_cannot_replace_new_contract(self):
+        templates = self.workspace.root / "agent/templates"
+        legacy = {"STATUS.md": "旧状态与下一步", "TASKS.md": "旧空任务",
+                  "PROMPTS.md": "新项目初始化", "MILESTONES.md": "旧三列里程碑"}
+        for name, text in legacy.items():
+            (templates / name).write_text(text, encoding="utf-8")
+        result = self.workspace.create("新约定", "使用新管理正文", False, self.context)
+        directory = Path(result["directory"])
+        self.assertIn("规划状态：草案", (directory / "agent/STATUS.md").read_text(encoding="utf-8"))
+        self.assertIn("### T-001", (directory / "agent/TASKS.md").read_text(encoding="utf-8"))
+        self.assertNotIn("新项目初始化", (directory / "agent/PROMPTS.md").read_text(encoding="utf-8"))
+        for name, text in legacy.items():
+            self.assertEqual((templates / name).read_text(encoding="utf-8"), text)
+
+    def test_acceptance_milestones_and_legacy_status_roundtrip(self):
+        from selfManger.project_read_models import milestone_rows, milestone_snapshot
+        result = self.workspace.create("验收项目", "核验阶段", False, self.context)
+        path = Path(result["directory"]) / "agent/MILESTONES.md"
+        header = "| 编号 | 阶段成果 | 验收条件 | 目标日期 | 状态 | 验收证据 |\n|---|---|---|---|---|---|\n"
+        draft = header + "| M-001 | 成果 | 检查通过 | 待定 | 草案 | 无 |\n"
+        path.write_text(draft, encoding="utf-8")
+        row = milestone_rows(draft)[0]
+        self.assertEqual(row["name"], "成果")
+        self.assertFalse(row["status_editable"])
+        with self.assertRaisesRegex(UserError, "草案或缺少验收证据"):
+            self.workspace.set_milestone_status(result["project_id"], draft, row["line_number"], row["status_column"], "草案", True, self.context)
+        self.assertEqual(path.read_text(encoding="utf-8"), draft)
+        ready = draft.replace("草案", "未开始").replace("| 无 |", "| tests/report.json |")
+        path.write_text(ready, encoding="utf-8")
+        row = milestone_rows(ready)[0]
+        self.assertTrue(row["status_editable"])
+        updated = self.workspace.set_milestone_status(result["project_id"], ready, row["line_number"], row["status_column"], "未开始", True, self.context)
+        self.assertEqual(updated["status"], "已验收")
+        text = path.read_text(encoding="utf-8")
+        self.assertEqual(text, ready.replace("未开始", "已验收"))
+        self.assertEqual(milestone_snapshot(milestone_rows(text))["progress"], 100)
+        self.workspace.set_milestone_status(result["project_id"], text, row["line_number"], row["status_column"], "已验收", False, self.context)
+        self.assertEqual(path.read_text(encoding="utf-8"), ready)
+        legacy = "| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n| 待开始 | 旧成果 | 待定 |\n"
+        path.write_text(legacy, encoding="utf-8")
+        row = milestone_rows(legacy)[0]
+        self.assertTrue(row["status_editable"])
+        updated = self.workspace.set_milestone_status(result["project_id"], legacy, row["line_number"], 0, "待开始", True, self.context)
+        self.assertEqual(updated["status"], "已完成")
+
     def test_project_profile_is_persisted_in_context_and_config(self):
         result = self.workspace.create("配置样例", "验收配置落盘", False, self.context,
             initialization={"project_type": "Python", "technology_stack": "Python 3.12, PySide6"})

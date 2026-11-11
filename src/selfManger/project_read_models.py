@@ -82,24 +82,29 @@ def milestone_rows(text):
         if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
             continue
         normalized = [re.sub(r"[*`_ ]", "", value) for value in cells]
-        name_index = next((i for i, value in enumerate(normalized) if value in {"里程碑", "名称", "标题"}), None)
+        name_index = next((i for i, value in enumerate(normalized) if value in {"里程碑", "名称", "标题", "阶段成果"}), None)
         date_index = next((i for i, value in enumerate(normalized) if value in {"目标日期", "日期", "截止日期"}), None)
         status_index = next((i for i, value in enumerate(normalized) if value == "状态"), None)
         if name_index is not None:
-            headers = (status_index, name_index, date_index)
+            headers = (status_index, name_index, date_index,
+                       normalized.index("验收证据") if "验收证据" in normalized else None)
         elif headers and len(cells) > headers[1] and cells[headers[1]]:
-            status, name, due = headers
+            status, name, due, evidence = headers
+            acceptance = evidence is not None
+            proof = cells[evidence] if evidence is not None and evidence < len(cells) else ""
             rows.append({"name": cells[name], "status": cells[status] if status is not None and status < len(cells) else "",
                          "date": cells[due] if due is not None and due < len(cells) else "",
                          "line_number": line_number, "status_column": status,
-                         "status_editable": status is not None and status < len(cells)})
+                         "acceptance_schema": acceptance, "evidence": proof,
+                         "status_editable": status is not None and status < len(cells)
+                         and (not acceptance or (cells[status] in {"未开始", "进行中", "已验收"} and proof not in {"", "无", "待补", "待定", "未验证"}))})
     return rows
 
 
 def milestone_snapshot(rows, today=None):
     """Summarize milestone completion for project progress displays."""
     today = today or date.today()
-    done_states = {"已完成", "完成", "completed", "complete", "done"}
+    done_states = {"已验收", "已完成", "完成", "completed", "complete", "done"}
     active_states = {"进行中", "处理中", "in_progress", "active"}
     overdue_states = {"逾期", "已逾期", "overdue", "late"}
     done = active = overdue = 0

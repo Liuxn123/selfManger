@@ -81,18 +81,14 @@ class ProjectLogView(QWidget):
 
 
 class ProjectPromptDialog(QDialog):
-    def __init__(self, parent, item, *, initial=False):
+    def __init__(self, parent, item):
         super().__init__(parent)
         self.setWindowTitle("项目 AI 提示词")
         self.resize(720, 600)
         layout = QVBoxLayout(self)
-        hint = QLabel("选择用途，复制给 AI，并附上本轮需求。")
+        hint = QLabel("复制接手提示词即可继续。需求留空时按 TASKS 顺序推进；新项目先核对规划并请你确认。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
-        self.mode = QComboBox()
-        self.mode.addItems(["新项目初始化", "已有项目接手"])
-        self.mode.setCurrentIndex(0 if initial else 1)
-        layout.addWidget(self.mode)
         self.preview = QTextEdit()
         self.preview.setReadOnly(True)
         layout.addWidget(self.preview, 1)
@@ -104,12 +100,11 @@ class ProjectPromptDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.item = item
-        self.mode.currentIndexChanged.connect(self.refresh_prompt)
         self.refresh_prompt()
 
     def refresh_prompt(self, *_):
         self.preview.setPlainText(project_prompt(
-            self.item["name"], self.item["id"], self.item["directory"], initial=self.mode.currentIndex() == 0))
+            self.item["name"], self.item["id"], self.item["directory"]))
         self.copy_button.setText("复制提示词")
 
     def copy_prompt(self):
@@ -277,7 +272,9 @@ class ProjectDialog(QDialog):
         self.accept()
 
     def initialization_preview_context(self):
-        project_root = self.parent().root() if self.parent() is not None else Path.cwd()
+        project_root = self.parent().root() if self.parent() is not None else None
+        if project_root is None:
+            raise UserError("请先选择项目工作区，再预览创建内容。")
         folder = self.folder_name.text().strip() or "project-folder"
         identity = "P-" + today()[:4] + "-待分配"
         return Path(project_root) / "projects" / (identity + "-" + folder), {
@@ -894,7 +891,7 @@ class ProjectPage(QWidget):
         self.project_docs.addTab(self.summary_view, "阶段总结")
         prompt_page = QWidget()
         prompt_layout = QVBoxLayout(prompt_page)
-        prompt_hint = QLabel("交给 AI 前复制提示词：首次明确目标与验收，后续接续任务；每轮实质进展写入项目动态。")
+        prompt_hint = QLabel("接手提示词是唯一日常入口；需求留空按 TASKS 顺序推进。草案先核对确认，下一步只在 TASKS 维护。")
         prompt_hint.setWordWrap(True)
         prompt_layout.addWidget(prompt_hint)
         self.project_prompt_button = QPushButton("查看 / 复制 AI 提示词")
@@ -2278,9 +2275,9 @@ class ProjectPage(QWidget):
             self.preferred_project = report["project_id"]
             self.refresh()
             ProjectPromptDialog(self, {"id": report["project_id"], "name": name,
-                                       "directory": report["directory"]}, initial=True).exec()
+                                       "directory": report["directory"]}).exec()
         initialization = dialog.initialization_selection
-        self.submit("初始化新项目", lambda context: workspace.create(name, goal, entry, context, folder_name,
+        self.submit("创建项目", lambda context: workspace.create(name, goal, entry, context, folder_name,
                                                                     initialization), completed)
 
     def open_project(self):

@@ -51,7 +51,7 @@ class ProjectInitializationPanel(QTabWidget):
         profile.addWidget(QLabel("技术栈"))
         self.technology_stack = QLineEdit()
         self.technology_stack.setPlaceholderText("例如：Python 3.12、PySide6、SQLite")
-        self.technology_stack.setText("待补充")
+        self.technology_stack.setText("待补")
         profile.addWidget(self.technology_stack, 1)
         layout.addLayout(profile)
         self.structure_hint = QLabel()
@@ -291,10 +291,10 @@ class ProjectInitializationPanel(QTabWidget):
                 + items([{"name": name} for name in selection["vault_subdirs"]], "仅项目入口说明。")
                 + "<p>项目任务 Markdown 是 SQLite 生成的备份；个人计划/待办只保存在主 SQLite。"
                 "源码、数据集、依赖、构建结果和输出目录不创建 Obsidian 联接。</p>"
-                + "<h3>创建内容</h3><p>项目说明、状态、任务、里程碑、交接及 AI 提示词；所选技能副本。</p>")
+                + "<h3>创建内容</h3><p>结构、规则与背景就绪；任务预置 T-001 核对规划，里程碑留空，不生成通用阶段。规划状态为草案，须经用户确认。</p>")
         if template["files"]:
             text += "<h3>自定义模板附加文件</h3><ul>" + "".join("<li>" + escape(path) + "</li>" for path in template["files"]) + "</ul>"
-        text += "<p>仅创建文件，不运行技能脚本。</p>"
+        text += "<p>仅创建文件，不运行技能脚本。创建后复制同一接手提示词；需求留空时，首轮先核对目标并请你确认规划。</p>"
         self.confirmation.setHtml(text)
 
     def cancel_reads(self):

@@ -421,7 +421,7 @@ class ProjectOverview(QWidget):
             can_edit_milestones = project.get("state") not in {"archived", "unknown"}
             for index, item in enumerate(milestone_items):
                 line = QHBoxLayout(); line.setSpacing(8)
-                done = item["status"].casefold() in {"已完成", "完成", "completed", "done"}
+                done = item["status"].casefold() in {"已验收", "已完成", "完成", "completed", "done"}
                 color = "#16a978" if done else "#2879f6"
                 rail = MilestoneRail(color, index == len(milestone_items) - 1)
                 line.addWidget(rail)
@@ -435,7 +435,10 @@ class ProjectOverview(QWidget):
                     check.setToolTip("项目已归档，请先重新启用。")
                 check.setAccessibleName("完成里程碑：" + item["name"])
                 if can_edit_milestones:
-                    check.setToolTip("取消完成后状态将设为“待开始”。" if done else "标记此里程碑为已完成。")
+                    if item.get("acceptance_schema"):
+                        check.setToolTip("草案或缺少证据时请先在文档核对；勾选表示你确认验收，取消后为未开始。")
+                    else:
+                        check.setToolTip("取消完成后状态将设为“待开始”。" if done else "标记此里程碑为已完成。")
                 def change_milestone_status(checked, row=dict(item), source=milestones_text,
                                             control=check, initial_done=done):
                     if self.toggle_milestone(row, checked, source):

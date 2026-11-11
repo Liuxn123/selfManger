@@ -34,8 +34,8 @@ class ProjectSimplificationTests(unittest.TestCase):
         directory = Path(item["directory"])
         agents = (directory / "AGENTS.md").read_text(encoding="utf-8")
         prompts = (directory / "agent/PROMPTS.md").read_text(encoding="utf-8")
-        self.assertEqual(prompts.count("## 任务与项目协作资料"), 1)
-        self.assertIn("不生成 Markdown 副本", prompts)
+        self.assertEqual(prompts.count("## 接手项目（唯一日常入口）"), 1)
+        self.assertIn("不建立重复的业务任务清单", prompts)
         self.assertIn(TASK_FORMAT, agents)
         ai = directory / "agent/TASKS-AI.md"
         manual = directory / "agent/TASKS-MANUAL.md"
@@ -46,14 +46,35 @@ class ProjectSimplificationTests(unittest.TestCase):
         self.assertTrue(import_legacy_project_task_documents(window.store, workspace, item["id"])["already_imported"])
         self.assertEqual(window.store.planned_tasks()[0]["source"], "manual")
         self.assertEqual(before, manual.read_bytes())
-        for initial in (True, False):
-            dialog = ProjectPromptDialog(window, item, initial=initial)
-            text = project_prompt(item["name"], item["id"], item["directory"], initial=initial)
-            self.assertLess(len(text), 2200)
-            self.assertEqual(dialog.preview.toPlainText(), text)
-            dialog.copy_button.click()
-            self.assertEqual(QApplication.clipboard().text(), text)
-            dialog.close()
+        dialog = ProjectPromptDialog(window, item)
+        text = project_prompt(item["name"], item["id"], item["directory"])
+        self.assertFalse(hasattr(dialog, "mode"))
+        self.assertIn("```text\n" + text + "```", prompts)
+        self.assertNotIn("新项目初始化", text)
+        self.assertEqual(dialog.preview.toPlainText(), text)
+        dialog.copy_button.click()
+        self.assertEqual(QApplication.clipboard().text(), text)
+        dialog.close()
+
+    def test_acceptance_milestones_show_checked_and_block_unverified_rows(self):
+        from PySide6.QtWidgets import QCheckBox
+        from selfManger.project_read_models import milestone_rows, milestone_snapshot
+        window = self.make_window()
+        text = ("| 编号 | 阶段成果 | 验收条件 | 目标日期 | 状态 | 验收证据 |\n"
+                "|---|---|---|---|---|---|\n"
+                "| M-001 | 草案成果 | 检查 | 待定 | 草案 | 无 |\n"
+                "| M-002 | 缺少证据 | 检查 | 待定 | 未开始 | 无 |\n"
+                "| M-003 | 已验收成果 | 检查 | 待定 | 已验收 | report.json |\n")
+        rows = milestone_rows(text)
+        overview = window.project_page.overview
+        overview.set_data(overview_snapshot("# 状态", "", []),
+                          {"directory": str(self.root), "state": "active"}, {}, [], rows, True,
+                          milestones_text=text)
+        checks = overview.findChildren(QCheckBox, "ProjectMilestoneCheck")
+        self.assertEqual(len(checks), 3)
+        self.assertEqual([check.isEnabled() for check in checks], [False, False, True])
+        self.assertEqual([check.isChecked() for check in checks], [False, False, True])
+        self.assertEqual(milestone_snapshot(rows)["done"], 1)
 
     def test_overview_hides_empty_task_cards_and_keeps_activity(self):
         window = self.make_window()
@@ -82,9 +103,13 @@ class ProjectSimplificationTests(unittest.TestCase):
         window = self.make_window()
         setup_theme(self.app)
         output = evidence_root()
+        workspace = ProjectWorkspace(self.root / "visual-workspace")
+        workspace.initialize(TaskContext())
+        window.store.set_setting("project_workspace", str(workspace.root))
         with timer.measure("construction"):
             dialog = ProjectDialog(window.project_page)
         dialog.name.setText("示例项目")
+        dialog.folder_name.setText("sample-project")
         dialog.goal.setPlainText("交付可验证结果")
         with timer.measure("construction"):
             prompt = ProjectPromptDialog(window, {"name": "示例项目", "id": "P-TEST", "directory": str(self.root)})
@@ -92,6 +117,8 @@ class ProjectSimplificationTests(unittest.TestCase):
             apply_theme(self.app, theme)
             for step in range(4):
                 dialog.initialization_panel.setCurrentIndex(step)
+                if step == 3:
+                    self.assertIn("规划状态为草案", dialog.initialization_panel.confirmation.toPlainText())
                 dialog.show()
                 timer.run("processEvents", self.app.processEvents)
                 timer.capture(dialog, output / f"wizard-{theme}-{step}.png")
