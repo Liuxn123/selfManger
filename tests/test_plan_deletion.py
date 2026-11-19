@@ -139,7 +139,7 @@ class PlanDeletionUITests(unittest.TestCase):
                                                  project_root=str(workspace.root), goal_id=plan["id"]))
         page.select_view("project-plans")
         self.settle(window)
-        self.assertFalse(page.service.project_schedule(workspace.root, projects))  # AI tasks stay in project management.
+        self.assertEqual([row["id"] for row in page.service.project_schedule(workspace.root, projects)], [task["id"]])
         source = workspace.path(workspace.project(projects[0])["path"] + "/agent/TASKS-AI.md")
         from tests.legacy_project_task_fixture import _render
         source.parent.mkdir(parents=True, exist_ok=True)

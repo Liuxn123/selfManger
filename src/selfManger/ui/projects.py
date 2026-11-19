@@ -1237,13 +1237,14 @@ class ProjectPage(QWidget):
                         "unavailable": "暂时无法读取 SQLite 项目任务备份状态。",
                         "conflict": "Markdown 备份文件有手工修改或格式冲突，未覆盖。"}
         self.project_task_backup_label.setText(descriptions.get(state, "项目任务 Markdown 备份状态待检查。"))
+        show_warning = state in {"conflict", "stale", "unavailable"}
+        self.project_task_backup_label.setVisible(show_warning)
+        if hasattr(self, "refresh_project_task_backup_button"):
+            self.refresh_project_task_backup_button.setVisible(state == "stale")
 
-    def _write_project_task_backup(self, identity, context):
-        from ..project_task_backup import write_project_task_backup
-        try:
-            return {"state": "current", **write_project_task_backup(self.window.store, self.workspace(), identity, context)}
-        except (OSError, sqlite3.Error, UserError, RuntimeError) as exc:
-            return {"state": "conflict", "error": str(exc)}
+    def _write_project_task_backup(self, identity, context, workspace=None):
+        return ActionCenter(self.window.store).sync_project_task_backup(
+            workspace or self.workspace(), identity, context)
 
     def _sync_project_task_backup(self, identity):
         """Regenerate the SQLite snapshot after a successful project-owned task write."""
@@ -1400,12 +1401,18 @@ class ProjectPage(QWidget):
         if new_status == current_status:
             return
         self.saving = True
+        workspace = self.workspace()
         def operation(context):
             context.checkpoint()
-            return ActionCenter(self.window.store).set_project_task_status(
+            result = ActionCenter(self.window.store).set_project_task_status(
                 task["id"], new_status, expected=task, day=task.get("occurrence_day"))
-        def saved(_result):
-            self._sync_project_task_backup(task["project_id"])
+            backup = self._write_project_task_backup(task["project_id"], context, workspace)
+            return result, backup
+        def saved(outcome):
+            _result, backup = outcome
+            selected = self.selected()
+            if selected and selected.get("id") == task["project_id"]:
+                self.update_project_task_backup_status(backup)
             self.refresh_project_task_views()
         identity = self.window.submit(None, "编辑项目任务状态", operation, saved, persist_result=False)
         def released(finished, *_):
@@ -1443,11 +1450,17 @@ class ProjectPage(QWidget):
             return
         status = combo.currentData()
         self.saving = True
+        workspace = self.workspace()
         def operation(context):
             context.checkpoint()
-            return ActionCenter(self.window.store).set_project_task_status(row["id"], status, expected=row, day=row.get("occurrence_day"))
-        def saved(_result):
-            self._sync_project_task_backup(row["project_id"])
+            result = ActionCenter(self.window.store).set_project_task_status(row["id"], status, expected=row, day=row.get("occurrence_day"))
+            backup = self._write_project_task_backup(row["project_id"], context, workspace)
+            return result, backup
+        def saved(outcome):
+            _result, backup = outcome
+            selected = self.selected()
+            if selected and selected.get("id") == row["project_id"]:
+                self.update_project_task_backup_status(backup)
             if on_saved:
                 on_saved()
             self.refresh_project_task_views()
@@ -1468,11 +1481,17 @@ class ProjectPage(QWidget):
             return
         if QMessageBox.question(self, "删除任务", f"删除“{task['title']}”？\n删除记录会保留；旧任务文档作为历史资料保留原样。") != QMessageBox.StandardButton.Yes:
             return
+        workspace = self.workspace()
         def operation(context):
             context.checkpoint()
-            return ActionCenter(self.window.store).delete_project_task(task["id"], expected=task)
-        def saved(report):
-            self._sync_project_task_backup(project["id"])
+            report = ActionCenter(self.window.store).delete_project_task(task["id"], expected=task)
+            backup = self._write_project_task_backup(project["id"], context, workspace)
+            return report, backup
+        def saved(outcome):
+            report, backup = outcome
+            selected = self.selected()
+            if selected and selected.get("id") == project["id"]:
+                self.update_project_task_backup_status(backup)
             self.refresh_project_task_views()
             if report.get("warning"):
                 QMessageBox.warning(self, "任务已删除", report["warning"])
@@ -1520,12 +1539,18 @@ class ProjectPage(QWidget):
         dialog.saving = True
         dialog.setEnabled(False)
         dialog.save_error.hide()
+        workspace = self.workspace()
         def operation(context):
             context.checkpoint()
-            return ActionCenter(self.window.store).save_project_task(
+            result = ActionCenter(self.window.store).save_project_task(
                 values, task["id"] if task else None, expected=task)
-        def saved(_result):
-            self._sync_project_task_backup(project_identity)
+            backup = self._write_project_task_backup(project_identity, context, workspace)
+            return result, backup
+        def saved(outcome):
+            _result, backup = outcome
+            selected = self.selected()
+            if selected and selected.get("id") == project_identity:
+                self.update_project_task_backup_status(backup)
             dialog.accept()
             self.refresh_project_task_views()
         identity = self.window.submit(None, "编辑项目任务" if task else "新建项目任务", operation, saved, persist_result=False)
@@ -1572,9 +1597,12 @@ class ProjectPage(QWidget):
 
     def toggle_shared_task(self, identity, done):
         status = "done" if done else "planned"
-        def saved(_):
-            if task and not is_personal_action(task):
-                self._sync_project_task_backup(project["id"])
+        def saved(outcome):
+            _result, backup = outcome
+            if backup is not None:
+                selected = self.selected()
+                if selected and selected.get("id") == project["id"]:
+                    self.update_project_task_backup_status(backup)
             self.refresh()
             self.window.today_page.refresh()
             self.window.planning_page.refresh()
@@ -1584,14 +1612,17 @@ class ProjectPage(QWidget):
                 or task.get("project_id") != project["id"] or not task.get("project_root")
                 or Path(task["project_root"]).resolve() != root.resolve()):
             return
+        workspace = self.workspace()
         def update(context):
             context.checkpoint()
             if task and is_personal_action(task):
                 center = ActionCenter(self.window.store)
                 row = next((row for row in center.actions() if row["id"] == identity), None)
-                return center.complete(identity, done, row["occurrence_day"] if row else None)
+                return center.complete(identity, done, row["occurrence_day"] if row else None), None
             center = ActionCenter(self.window.store)
-            return center.set_project_task_status(identity, status, expected=task)
+            result = center.set_project_task_status(identity, status, expected=task)
+            backup = self._write_project_task_backup(project["id"], context, workspace)
+            return result, backup
         submitted = self.window.submit(None, "更新项目任务状态", update,
                                        saved, persist_result=False)
         def released(finished, state):

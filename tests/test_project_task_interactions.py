@@ -175,6 +175,9 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         before = project_task_backup_status(window.store, workspace, project)
         self.assertEqual(before["state"], "stale")  # SQLite changed after the empty initialization snapshot
         self.assertEqual(before["task_count"], 1)
+        page.update_project_task_backup_status(before)
+        self.assertFalse(page.project_task_backup_label.isHidden())
+        self.assertFalse(page.refresh_project_task_backup_button.isHidden())
         report = write_project_task_backup(window.store, workspace, project)
         self.assertEqual(report["task_count"], 1)
         path = Path(report["path"])
@@ -184,6 +187,8 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
 
         page._sync_project_task_backup(project)
+        self.assertTrue(page.project_task_backup_label.isHidden())
+        self.assertTrue(page.refresh_project_task_backup_button.isHidden())
         self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "current")
         self.assertIsNotNone(window.store.planned_task(project_task["id"]))
         self.assertIsNotNone(window.store.planned_task(personal_action["id"]))
@@ -197,6 +202,8 @@ class ProjectTaskInteractionTests(unittest.TestCase):
         conflict = page._sync_project_task_backup(project)
         self.assertEqual(project_task_backup_status(window.store, workspace, project)["state"], "conflict")
         self.assertEqual(conflict["state"], "conflict")
+        self.assertFalse(page.project_task_backup_label.isHidden())
+        self.assertTrue(page.refresh_project_task_backup_button.isHidden())
 
     def test_retired_split_document_import_is_not_exposed(self):
         window, page, workspace, project = self.seed()

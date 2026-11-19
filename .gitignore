@@ -37,3 +37,4 @@ manager.lock
 .DS_Store
 Thumbs.db
 /_validation/
+/.validation/

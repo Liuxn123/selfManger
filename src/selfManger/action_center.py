@@ -94,6 +94,15 @@ class ActionCenter:
             raise UserError("任务已变化，请刷新后再删除。")
         return self.delete_record("action", identity, expected=current)
 
+    def sync_project_task_backup(self, workspace, identity: str, context=None) -> dict:
+        """Regenerate the one-way project task Markdown snapshot through the business service."""
+        import sqlite3
+        from .project_task_backup import write_project_task_backup
+        try:
+            return {"state": "current", **write_project_task_backup(self.store, workspace, identity, context)}
+        except (OSError, sqlite3.Error, UserError, RuntimeError) as exc:
+            return {"state": "conflict", "error": str(exc)}
+
     @atomic_action
     def save_plan(self, values: dict, identity: str | None = None) -> dict:
         self.ensure_not_deleted("plan", identity)

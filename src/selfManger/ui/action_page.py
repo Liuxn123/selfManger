@@ -1169,7 +1169,7 @@ class ActionPage(QWidget):
             item = self.navigation.item(index)
             if item.data(Qt.ItemDataRole.UserRole) == (view, plan_id):
                 if self.navigation.currentRow() == index:
-                    if (self.view, self.plan_id) != (view, plan_id) and self.close_drawer():
+                    if ((self.view, self.plan_id) != (view, plan_id) or not self.loading) and self.close_drawer():
                         self.view, self.plan_id = view, plan_id
                         self.refresh()
                     return

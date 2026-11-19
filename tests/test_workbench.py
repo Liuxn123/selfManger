@@ -153,9 +153,9 @@ class WorkbenchTests(unittest.TestCase):
         identity = project["project_id"]
         registry = workspace.registry_path.read_bytes()
         status = workspace.document(identity, "agent/STATUS.md")["text"]
-        self.assertEqual(project_context(status)["phase"], "规划")
+        self.assertEqual(project_context(status)["phase"], "刚创建")
         original = status.replace("project_id:", "# 人工注释\ncustom: 保留\nresources: [prompt-id]\nproject_id:")
-        original = original.replace("- 当前阶段：待明确。", "- 当前阶段：实验探索。")
+        original = original.replace("- 当前阶段：刚创建", "- 当前阶段：实验探索。")
         workspace.save_document(identity, "agent/STATUS.md", original, status, context)
         updated = workspace.document(identity, "agent/STATUS.md")["text"]
         self.assertIn("# 人工注释\ncustom: 保留", updated)

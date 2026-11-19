@@ -286,35 +286,6 @@ class ActionCenterTests(unittest.TestCase):
         self.assertEqual((review["period_type"], review["period_key"], review["start_date"], review["end_date"], review["body"]),
                          ("weekly", "weekly:2026-W42", "2026-10-12", "2026-10-18", "复盘正文"))
 
-    def test_planbook_legacy_goal_relationship_progress_and_review_fields_are_migrated(self):
-        root = self.root / "legacy-fields-planbook"
-        book = PlanBook(root)
-        goal = book.save("goal", {"title": "旧目标", "start": "2026-01-01", "due": "2026-12-31",
-                                  "progress": 65}, "目标正文")
-        child = book.save("plan", {"title": "子计划", "start": "2026-02-01", "due": "2026-03-01",
-                                   "parent_id": goal["id"]}, "子计划正文")
-        recurring = book.save("recurring", {"title": "月末计划", "start": "2026-01-31", "due": "2026-03-31",
-                                             "frequency": "monthly"}, "月末正文")
-        book.set_occurrence_done(recurring, date(2026, 2, 28), True)
-        book.save("review", {"title": "旧周复盘", "start": "2026-10-12", "due": "2026-10-18",
-                              "summary_period": "weekly"}, "复盘正文")
-
-        self.assertEqual(self.center.import_legacy_plans(root), 4)
-        imported = {row["id"]: row for row in self.center.plans()}
-        self.assertEqual((imported[goal["id"]]["start_date"], imported[goal["id"]]["progress"]),
-                         ("2026-01-01", 65))
-        self.assertEqual((imported[child["id"]]["start_date"], imported[child["id"]]["parent_id"]),
-                         ("2026-02-01", goal["id"]))
-        monthly = next(row for row in self.store.planned_tasks() if row["title"] == "月末计划")
-        self.assertEqual(self.center.rules()[monthly["id"]]["frequency"], "monthly")
-        with self.store.connect() as db:
-            occurrences = {row[0] for row in db.execute(
-                "SELECT day FROM action_occurrences WHERE task_id=?", (monthly["id"],))}
-        self.assertEqual(occurrences, {"2026-02-28"})
-        review = self.center.reviews()[0]
-        self.assertEqual((review["period_type"], review["period_key"], review["start_date"], review["end_date"], review["body"]),
-                         ("weekly", "weekly:2026-W42", "2026-10-12", "2026-10-18", "复盘正文"))
-
     def test_project_link_conflict_retains_persisted_change(self):
         plan = self.center.save_plan({"title": "个人管家"})
         task = self.center.save_action({"title": "界面", "project_id": "P", "project_root": str(self.root), "goal_id": plan["id"]})
