@@ -1,8 +1,9 @@
 from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import QTextBrowser
 
-from .design import palette, stylesheet
+from .design import markdown_stylesheet, palette, render_styled_markdown, stylesheet
 
 
 def setup_theme(app) -> None:
@@ -26,7 +27,17 @@ def apply_theme(app, mode="light"):
     app.setProperty("appearance", mode)
     app.setPalette(palette(mode))
     app.setStyleSheet(stylesheet(STYLE, mode))
+    md_css = markdown_stylesheet(mode)
     for window in app.topLevelWidgets():
+        if hasattr(window, "refresh_theme_icons"):
+            window.refresh_theme_icons()
+        for browser in window.findChildren(QTextBrowser):
+            if browser.property("styledMarkdown"):
+                text = browser.property("_markdownSource")
+                if isinstance(text, str):
+                    render_styled_markdown(browser, text, mode)
+                else:
+                    browser.document().setDefaultStyleSheet(md_css)
         window.update()
 
 

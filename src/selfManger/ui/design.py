@@ -9,37 +9,47 @@ import colorsys
 import re
 from pathlib import Path
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QPalette, QTextDocument
 from PySide6.QtWidgets import QApplication
 
 
 LIGHT = {
-    "canvas": "#f3f5f9", "surface": "#ffffff", "soft": "#f7f8fb",
-    "border": "#e3e7ee", "border_strong": "#cbd3df",
-    "text": "#1e293b", "secondary": "#526177", "muted": "#738197",
-    "disabled": "#9aa6b8", "accent": "#2563eb", "accent_hover": "#1d4ed8",
-    "accent_pressed": "#1e40af", "accent_soft": "#edf3ff",
-    "accent_ink": "#2157c5", "success": "#138665", "success_soft": "#eaf8f2",
-    "warning": "#b56b0c", "warning_soft": "#fff5e7",
-    "danger": "#d13d56", "danger_soft": "#fff0f2",
-    "purple": "#7651ce", "purple_soft": "#f3effd",
-    "hero_start": "#edf3ff", "hero_end": "#fafbff", "inverse": "#ffffff",
-    "sidebar": "#f0f6ff", "sidebar_text": "#395577", "sidebar_muted": "#8093b0",
-    "sidebar_active": "#dceaff", "sidebar_hover": "#e5efff", "sidebar_brand": "#17325e",
+    "canvas": "#eef1f7", "surface": "#ffffff", "soft": "#f5f7fc",
+    "border": "#e2e7f1", "border_strong": "#cbd4e4",
+    "text": "#131c31", "secondary": "#475569", "muted": "#7b89a0",
+    "disabled": "#9ca8bc",
+    "accent": "#3b5bdb", "accent_top": "#4f6ef2", "accent_bottom": "#324ec9",
+    "accent_hover": "#314ec7", "accent_pressed": "#273fa6",
+    "accent_soft": "#eef2ff", "accent_border": "#c7d4fe",
+    "accent_ink": "#2d48b8",
+    "success": "#0d9468", "success_soft": "#e8f8f2",
+    "warning": "#c27803", "warning_soft": "#fef6e7",
+    "danger": "#dc3556", "danger_soft": "#fef0f3",
+    "purple": "#6d4aff", "purple_soft": "#f2efff",
+    "hero_start": "#eef2ff", "hero_end": "#f9fbff", "inverse": "#ffffff",
+    "sidebar": "#f6f8fd", "sidebar_end": "#ecf0f9",
+    "sidebar_text": "#3f4f6b", "sidebar_muted": "#7e8ea8",
+    "sidebar_active": "#ffffff", "sidebar_hover": "#e7edf9",
+    "sidebar_brand": "#111a2e",
 }
 DARK = {
-    "canvas": "#141a26", "surface": "#1d2635", "soft": "#222e40",
-    "border": "#303e53", "border_strong": "#465a74",
-    "text": "#edf2fb", "secondary": "#c0cde0", "muted": "#97a8bf",
-    "disabled": "#62738c", "accent": "#5392ff", "accent_hover": "#73a7ff",
-    "accent_pressed": "#3479ef", "accent_soft": "#253b60",
-    "accent_ink": "#9fc4ff", "success": "#65d2ad", "success_soft": "#203d36",
-    "warning": "#f4bb70", "warning_soft": "#42362b",
-    "danger": "#ff91a5", "danger_soft": "#462b38",
-    "purple": "#b59aef", "purple_soft": "#352e4f",
-    "hero_start": "#243753", "hero_end": "#1d2635", "inverse": "#ffffff",
-    "sidebar": "#172338", "sidebar_text": "#b6c5da", "sidebar_muted": "#899bb5",
-    "sidebar_active": "#2a4164", "sidebar_hover": "#23334e", "sidebar_brand": "#f4f7fc",
+    "canvas": "#0e131f", "surface": "#151c2c", "soft": "#1b2438",
+    "border": "#26334c", "border_strong": "#3a4b6b",
+    "text": "#eef3fc", "secondary": "#bdcbe0", "muted": "#8e9fb8",
+    "disabled": "#5c6d87",
+    "accent": "#5f82ff", "accent_top": "#7090ff", "accent_bottom": "#4c6ef5",
+    "accent_hover": "#7897ff", "accent_pressed": "#3f60e0",
+    "accent_soft": "#1e2d52", "accent_border": "#38528e",
+    "accent_ink": "#a8c2ff",
+    "success": "#4fd1a5", "success_soft": "#17352e",
+    "warning": "#f4bb70", "warning_soft": "#3a2e1f",
+    "danger": "#ff879d", "danger_soft": "#3e2230",
+    "purple": "#b497ff", "purple_soft": "#2c2447",
+    "hero_start": "#1a2642", "hero_end": "#151c2c", "inverse": "#ffffff",
+    "sidebar": "#111827", "sidebar_end": "#0c111d",
+    "sidebar_text": "#b5c4db", "sidebar_muted": "#7d8fa8",
+    "sidebar_active": "#1d2944", "sidebar_hover": "#182236",
+    "sidebar_brand": "#f4f7fc",
 }
 
 _SURFACE_ALIASES = {
@@ -151,41 +161,230 @@ def stylesheet(legacy, mode):
               "QDialog#PlanEntryDialog QPushButton[primary=\"true\"]"]
     scopes += [f'QWidget#{page} QPushButton[primary="true"]' for page in pages]
     selectors = ", ".join(scopes)
-    overrides += selectors + f' {{ background: {t["accent"]}; border-color: {t["accent"]}; color: #ffffff; font-weight: 600; }}\n'
-    for state, token in (("hover", "accent_hover"), ("pressed", "accent_pressed"), ("disabled", "border_strong")):
-        overrides += ", ".join(s + ":" + state for s in scopes) + f' {{ background: {t[token]}; border-color: {t[token]}; color: #ffffff; }}\n'
+    overrides += (
+        selectors
+        + f' {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {t["accent_top"]},stop:1 {t["accent_bottom"]});'
+        + f' border: 1px solid {t["accent_bottom"]}; color: #ffffff; font-weight: 600; }}\n'
+    )
+    overrides += ", ".join(s + ":hover" for s in scopes) + (
+        f' {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {t["accent_hover"]},stop:1 {t["accent"]});'
+        f' border-color: {t["accent_hover"]}; color: #ffffff; }}\n'
+    )
+    overrides += ", ".join(s + ":pressed" for s in scopes) + (
+        f' {{ background: {t["accent_pressed"]}; border-color: {t["accent_pressed"]}; color: #ffffff; }}\n'
+    )
+    overrides += ", ".join(s + ":disabled" for s in scopes) + (
+        f' {{ background: {t["border"]}; border-color: {t["border"]}; color: {t["disabled"]}; }}\n'
+    )
     return base + overrides
+
+
+def markdown_stylesheet(mode=None) -> str:
+    """Refined editorial typography for QTextBrowser Markdown previews."""
+    t = tokens(mode)
+    return f"""
+body {{
+    color: {t['text']};
+    font-family: "Microsoft YaHei UI", "Segoe UI", "Noto Sans SC", sans-serif;
+    font-size: 13px;
+    line-height: 165%;
+}}
+h1 {{
+    color: {t['text']};
+    font-size: 20px;
+    font-weight: 700;
+    margin-top: 4px;
+    margin-bottom: 12px;
+}}
+h2 {{
+    color: {t['text']};
+    font-size: 16px;
+    font-weight: 700;
+    margin-top: 18px;
+    margin-bottom: 8px;
+}}
+h3 {{
+    color: {t['accent_ink']};
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 14px;
+    margin-bottom: 6px;
+}}
+h4 {{
+    color: {t['secondary']};
+    font-size: 13px;
+    font-weight: 600;
+    margin-top: 10px;
+    margin-bottom: 4px;
+}}
+p {{
+    margin-top: 4px;
+    margin-bottom: 9px;
+    color: {t['text']};
+    line-height: 165%;
+}}
+ul, ol {{
+    margin-top: 4px;
+    margin-bottom: 10px;
+}}
+li {{
+    margin-top: 3px;
+    margin-bottom: 5px;
+    color: {t['secondary']};
+    line-height: 165%;
+}}
+b, strong {{
+    color: {t['text']};
+    font-weight: 600;
+}}
+a {{
+    color: {t['accent_ink']};
+    text-decoration: none;
+}}
+code {{
+    background-color: {t['accent_soft']};
+    color: {t['accent_ink']};
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 12px;
+}}
+pre {{
+    background-color: {t['soft']};
+    color: {t['text']};
+    padding: 10px 12px;
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 12px;
+}}
+blockquote {{
+    background-color: {t['soft']};
+    color: {t['secondary']};
+    margin: 10px 0px;
+    padding: 8px 14px;
+}}
+hr {{
+    border: none;
+    border-top: 1px solid {t['border']};
+    margin: 14px 0px;
+}}
+table {{
+    border-collapse: collapse;
+    margin-top: 8px;
+    margin-bottom: 14px;
+}}
+th {{
+    background-color: {t['soft']};
+    color: {t['text']};
+    font-weight: 600;
+    border: 1px solid {t['border']};
+    padding: 7px 12px;
+    text-align: left;
+}}
+td {{
+    border: 1px solid {t['border']};
+    padding: 7px 12px;
+    color: {t['secondary']};
+}}
+"""
+
+
+def render_styled_markdown(browser, text: str, mode=None) -> None:
+    """Render Markdown into QTextBrowser with theme-aware editorial CSS."""
+    t = tokens(mode)
+    browser.setProperty("styledMarkdown", True)
+    browser.setProperty("_markdownSource", text)
+    temp = QTextDocument()
+    temp.setDefaultFont(browser.font())
+    temp.setBaseUrl(browser.document().baseUrl())
+    temp.setMarkdown(text or "")
+    raw = temp.toHtml()
+    # Extract <body> inner HTML and wrap with our clean editorial CSS so Qt's
+    # inline default font/border attributes do not override theme colors.
+    body_match = re.search(r"<body[^>]*>(.*)</body>", raw, re.DOTALL | re.IGNORECASE)
+    body = body_match.group(1) if body_match else raw
+    # Soften Qt's hard-coded black table borders & code inline styling
+    body = re.sub(
+        r"<table\b[^>]*>",
+        f'<table cellspacing="0" cellpadding="7" style="border-collapse:collapse; border:1px solid {t["border"]}; margin-top:8px; margin-bottom:14px;">',
+        body,
+    )
+    body = re.sub(
+        r"<thead\b[^>]*>",
+        f'<thead style="background-color:{t["soft"]};">',
+        body,
+    )
+    body = re.sub(
+        r"<th\b([^>]*)>",
+        f'<th\\1 style="background-color:{t["soft"]}; color:{t["text"]}; border:1px solid {t["border"]}; padding:7px 12px; font-weight:600;">',
+        body,
+    )
+    body = re.sub(
+        r"<td\b([^>]*)>",
+        f'<td\\1 style="border:1px solid {t["border"]}; padding:7px 12px; color:{t["secondary"]};">',
+        body,
+    )
+    body = re.sub(
+        r"<blockquote\b[^>]*>",
+        f'<blockquote style="margin:10px 0px; padding:8px 14px; background-color:{t["soft"]}; border-left:3px solid {t["accent"]}; color:{t["secondary"]};">',
+        body,
+    )
+    body = re.sub(
+        r'<span style="([^"]*font-family:\'Courier New\'[^"]*)">',
+        f'<span style="font-family:\'Cascadia Code\',\'Consolas\',monospace; font-size:12px; background-color:{t["accent_soft"]}; color:{t["accent_ink"]};">',
+        body,
+    )
+    body = re.sub(
+        r"<h1\b([^>]*)>",
+        f'<h1\\1 style="color:{t["text"]}; font-size:20px; font-weight:700; margin-top:4px; margin-bottom:12px;">',
+        body,
+    )
+    body = re.sub(
+        r"<h2\b([^>]*)>",
+        f'<h2\\1 style="color:{t["text"]}; font-size:16px; font-weight:700; margin-top:18px; margin-bottom:8px;">',
+        body,
+    )
+    body = re.sub(
+        r"<h3\b([^>]*)>",
+        f'<h3\\1 style="color:{t["accent_ink"]}; font-size:14px; font-weight:600; margin-top:14px; margin-bottom:6px;">',
+        body,
+    )
+    styled = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        f"<style>{markdown_stylesheet(mode)}</style>"
+        f"</head><body>{body}</body></html>"
+    )
+    browser.document().setDocumentMargin(18)
+    browser.setHtml(styled)
 
 
 _QSS = """
 QWidget { font-family: "Microsoft YaHei UI", "Segoe UI", "Noto Sans SC"; color: @text@; font-size: 13px; }
 QMainWindow, QWidget#Content, QWidget#DashboardBody, QWidget#SettingsBody { background: @canvas@; }
-QWidget#Sidebar { background: @sidebar@; border-right: 1px solid @border@; }
+QWidget#Sidebar { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @sidebar@,stop:1 @sidebar_end@); border-right: 1px solid @border@; }
 QWidget#Sidebar QLabel#Brand { color: @sidebar_brand@; font-size: 16px; font-weight: 700; }
-QWidget#Sidebar QLabel#BrandSub { color: @sidebar_muted@; font-size: 11px; }
-QWidget#Sidebar QLabel#SidebarSection { color: @sidebar_muted@; font-size: 11px; padding: 4px 10px; }
+QWidget#Sidebar QLabel#BrandSub { color: @sidebar_muted@; font-size: 11px; font-weight: 500; }
+QWidget#Sidebar QLabel#SidebarSection { color: @sidebar_muted@; font-size: 11px; font-weight: 600; padding: 6px 12px 4px 12px; }
 QWidget#Sidebar QLabel#BrandIcon { background: transparent; border: none; }
-QWidget#Sidebar QListWidget#Navigation { background: transparent; border: none; color: @sidebar_text@; font-size: 14px; }
-QWidget#Sidebar QListWidget#Navigation::item { padding: 12px 13px; margin: 3px 0px; border: 1px solid transparent; border-radius: 9px; }
-QWidget#Sidebar QListWidget#Navigation::item:hover { background: @sidebar_hover@; color: @accent_ink@; }
-QWidget#Sidebar QListWidget#Navigation::item:selected { background: @sidebar_active@; color: @accent_ink@; border: 1px solid @border@; font-weight: 600; }
+QWidget#Sidebar QListWidget#Navigation { background: transparent; border: none; color: @sidebar_text@; font-size: 13px; }
+QWidget#Sidebar QListWidget#Navigation::item { padding: 11px 12px; margin: 2px 0px; border: 1px solid transparent; border-left: 3px solid transparent; border-radius: 9px; font-weight: 500; }
+QWidget#Sidebar QListWidget#Navigation::item:hover { background: @sidebar_hover@; color: @text@; }
+QWidget#Sidebar QListWidget#Navigation::item:selected { background: @sidebar_active@; color: @accent_ink@; border: 1px solid @border@; border-left: 3px solid @accent@; font-weight: 650; }
 QWidget#Sidebar QWidget#SidebarFooter { border-top: 1px solid @border@; }
-QWidget#Sidebar QPushButton#SidebarHelp { background: transparent; color: @secondary@; border: none; border-radius: 6px; padding: 5px 3px; min-height: 18px; text-align: left; }
-QWidget#Sidebar QPushButton#SidebarHelp:hover { background: @accent_soft@; color: @accent_ink@; }
+QWidget#Sidebar QPushButton#SidebarHelp { background: transparent; color: @secondary@; border: none; border-radius: 7px; padding: 5px 6px; min-height: 18px; text-align: left; font-weight: 500; }
+QWidget#Sidebar QPushButton#SidebarHelp:hover { background: @sidebar_hover@; color: @accent_ink@; }
 QWidget#GlobalTopbar { background: @surface@; border-bottom: 1px solid @border@; }
-QLabel#GlobalTopbarMeta { color: @secondary@; font-size: 12px; }
-QLabel#ProfileBadge { background: @accent_soft@; color: @accent_ink@; border: 1px solid @border@; border-radius: 17px; }
+QLabel#GlobalTopbarMeta { color: @secondary@; font-size: 12px; font-weight: 500; }
+QLabel#ProfileBadge { background: @accent_soft@; color: @accent_ink@; border: 1px solid @accent_border@; border-radius: 17px; }
 QPushButton#TopbarIconButton { min-width: 24px; min-height: 24px; border: 1px solid transparent; padding: 4px; border-radius: 8px; }
-QPushButton#TopbarIconButton:hover { background: @accent_soft@; border-color: @border@; }
-QPushButton, QToolButton { border: 1px solid @border_strong@; border-radius: 7px; padding: 7px 13px; min-height: 18px; background: @surface@; color: @secondary@; }
-QPushButton:hover, QToolButton:hover { background: @soft@; border-color: @accent@; color: @text@; }
-QPushButton:pressed, QToolButton:pressed { background: @accent_soft@; }
+QPushButton#TopbarIconButton:hover { background: @sidebar_hover@; border-color: @border@; }
+QPushButton, QToolButton { border: 1px solid @border@; border-radius: 8px; padding: 7px 14px; min-height: 18px; background: @surface@; color: @secondary@; font-weight: 500; }
+QPushButton:hover, QToolButton:hover { background: @soft@; border-color: @border_strong@; color: @text@; }
+QPushButton:pressed, QToolButton:pressed { background: @accent_soft@; border-color: @accent_border@; color: @accent_ink@; }
 QPushButton:focus, QToolButton:focus { border-color: @accent@; }
 QPushButton:disabled, QToolButton:disabled { background: @soft@; border-color: @border@; color: @disabled@; }
-QPushButton[danger="true"] { background: @danger_soft@; color: @danger@; border-color: @danger_soft@; }
+QPushButton[danger="true"] { background: @danger_soft@; color: @danger@; border-color: @danger_soft@; font-weight: 500; }
 QPushButton[danger="true"]:hover { border-color: @danger@; }
-QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit { background: @surface@; border: 1px solid @border_strong@; border-radius: 7px; min-height: 20px; padding: 7px 10px; selection-background-color: @accent@; selection-color: #ffffff; }
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus { border-color: @accent@; }
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit { background: @surface@; border: 1px solid @border@; border-radius: 8px; min-height: 20px; padding: 7px 11px; selection-background-color: @accent@; selection-color: #ffffff; }
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QTimeEdit:hover { border-color: @border_strong@; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus { border-color: @accent@; background: @surface@; }
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDateEdit:disabled { color: @disabled@; background: @soft@; border-color: @border@; }
 QLineEdit:read-only { color: @secondary@; background: @soft@; }
 QComboBox { padding-right: 30px; }
@@ -216,9 +415,9 @@ QTableWidget::item:selected { background: @accent_soft@; color: @text@; }
 QTabBar::tab { background: transparent; padding: 9px 13px; color: @muted@; border: none; border-bottom: 2px solid transparent; }
 QTabBar::tab:hover { color: @accent_ink@; background: @soft@; }
 QTabBar::tab:selected { color: @accent_ink@; border-bottom: 2px solid @accent@; font-weight: 600; }
-QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }
-QScrollBar:horizontal { background: transparent; height: 8px; margin: 2px; }
-QScrollBar::handle:vertical, QScrollBar::handle:horizontal { background: @border_strong@; border-radius: 3px; min-height: 28px; min-width: 28px; }
+QScrollBar:vertical { background: transparent; width: 6px; margin: 4px 1px; }
+QScrollBar:horizontal { background: transparent; height: 6px; margin: 1px 4px; }
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal { background: @border_strong@; border-radius: 3px; min-height: 32px; min-width: 32px; }
 QScrollBar::handle:hover { background: @muted@; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
@@ -454,21 +653,23 @@ QWidget#ActionPage QWidget#MarkdownMetadata { background: @soft@; border: none; 
 QWidget#ActionPage QLabel#MarkdownHeaderNumbers { color: @muted@; font-size: 13px; background: transparent; }
 QWidget#ActionPage QLabel#MarkdownHeaderText { color: @secondary@; font-size: 13px; background: transparent; }
 
-/* Project workspace: quiet header, document canvas and secondary properties. */
+/* Project workspace: layered sidebar, refined hero, editorial document canvas. */
+QWidget#ProjectPage { background: @canvas@; }
+QFrame#ProjectSidebar { background: @soft@; border: none; border-right: 1px solid @border@; border-radius: 0px; }
 QWidget#ProjectDetail, QScrollArea#ProjectDetailScroll, QScrollArea#ProjectDetailScroll > QWidget > QWidget { background: @surface@; border: none; }
-QFrame#ProjectHero { background: @surface@; border: none; border-radius: 0px; }
+QFrame#ProjectHero { background: transparent; border: none; border-bottom: 1px solid @border@; border-radius: 0px; }
 QLabel#ProjectName { font-size: 24px; font-weight: 700; color: @text@; }
-QWidget#ProjectPage QLabel#ProjectIcon { background: @accent@; border-radius: 9px; }
-QFrame#ProjectSidebar { border: none; border-radius: 0px; }
+QWidget#ProjectPage QLabel#ProjectIcon { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @accent_top@,stop:1 @accent_bottom@); border-radius: 12px; }
+QWidget#ProjectPage QLabel#ProjectListIcon { background: @accent_soft@; border: 1px solid @accent_border@; border-radius: 10px; }
 
 /* Project header actions */
 QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink,
 QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink {
     background: @surface@;
     border: 1px solid @border@;
-    border-radius: 7px;
+    border-radius: 8px;
     color: @secondary@;
-    padding: 5px 12px;
+    padding: 6px 13px;
     font-size: 12px;
     font-weight: 500;
     min-height: 20px;
@@ -483,38 +684,40 @@ QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink:checked,
 QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink:checked {
     background: @accent_soft@;
     border-color: @accent@;
-    color: @accent@;
+    color: @accent_ink@;
     font-weight: 600;
 }
 
 /* Project filter chip */
 QWidget#ProjectPage QToolButton#ProjectFilterChip {
-    background: @soft@;
+    background: @surface@;
     color: @secondary@;
     border: 1px solid @border@;
-    border-radius: 8px;
-    padding: 5px 11px;
+    border-radius: 15px;
+    padding: 5px 13px;
     font-size: 12px;
     font-weight: 500;
 }
 QWidget#ProjectPage QToolButton#ProjectFilterChip:checked {
     background: @accent_soft@;
-    color: @accent@;
-    border-color: @accent@;
+    color: @accent_ink@;
+    border-color: @accent_border@;
     font-weight: 600;
 }
-QWidget#ProjectPage QToolButton#ProjectFilterChip:hover { border-color: @accent@; }
+QWidget#ProjectPage QToolButton#ProjectFilterChip:hover:!checked {
+    border-color: @border_strong@;
+    color: @text@;
+}
 
 /* Project tabs */
-QWidget#ProjectPage QTabWidget#ProjectTabs::pane { border: none; background: @surface@; }
-QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar { background: @surface@; border-bottom: 1px solid @border@; }
+QWidget#ProjectPage QTabWidget#ProjectTabs::pane { border: none; border-top: 1px solid @border@; background: @surface@; margin-top: -1px; }
+QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar { background: transparent; border: none; }
 QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar::tab {
     background: transparent;
-    color: @secondary@;
+    color: @muted@;
     border: none;
     border-bottom: 2px solid transparent;
-    border-radius: 6px 6px 0 0;
-    padding: 10px 16px;
+    padding: 11px 18px;
     margin-right: 4px;
     font-size: 13px;
     font-weight: 500;
@@ -524,17 +727,51 @@ QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar::tab:hover:!selected {
     background: @soft@;
 }
 QWidget#ProjectPage QTabWidget#ProjectTabs QTabBar::tab:selected {
-    color: @accent@;
+    color: @accent_ink@;
     border-bottom: 2px solid @accent@;
-    font-weight: 600;
+    font-weight: 650;
     background: transparent;
+}
+
+/* Project markdown & document surfaces */
+QWidget#ProjectPage QTextBrowser#ProjectMarkdownPreview,
+QWidget#ProjectPage QTextBrowser,
+QWidget#ProjectPage QTextEdit {
+    background: @surface@;
+    border: 1px solid @border@;
+    border-radius: 12px;
+    padding: 14px 18px;
+    color: @text@;
+}
+QWidget#ProjectPage QListWidget#ProjectNotesList {
+    background: @soft@;
+    border: 1px solid @border@;
+    border-radius: 12px;
+    padding: 8px;
+}
+QWidget#ProjectPage QListWidget#ProjectNotesList::item {
+    padding: 10px 12px;
+    margin: 2px 0px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: @secondary@;
+}
+QWidget#ProjectPage QListWidget#ProjectNotesList::item:hover:!selected {
+    background: @surface@;
+    color: @text@;
+}
+QWidget#ProjectPage QListWidget#ProjectNotesList::item:selected {
+    background: @surface@;
+    border-color: @accent_border@;
+    color: @accent_ink@;
+    font-weight: 600;
 }
 
 /* Project overview */
 QWidget#ProjectOverview { background: @surface@; }
 QWidget#ProjectOverview QWidget { background: transparent; }
 QWidget#ProjectOverview QFrame#ProjectOverviewCard {
-    background: transparent;
+    background: @surface@;
     border: none;
     border-top: 1px solid @border@;
     border-radius: 0px;
@@ -542,7 +779,7 @@ QWidget#ProjectOverview QFrame#ProjectOverviewCard {
 QWidget#ProjectOverview QLabel#TodaySectionTitle { font-size: 14px; color: @text@; font-weight: 650; }
 QWidget#ProjectOverview QLabel#ProjectBriefText { font-size: 13px; color: @secondary@; }
 QWidget#ProjectOverview QPushButton#ProjectTaskText { min-height: 25px; padding: 2px 4px; border: 1px solid transparent; background: transparent; text-align: left; font-size: 13px; color: @text@; }
-QWidget#ProjectOverview QPushButton#ProjectTaskText:hover { color: @accent@; background: @surface@; }
+QWidget#ProjectOverview QPushButton#ProjectTaskText:hover { color: @accent_ink@; background: @soft@; border-radius: 6px; }
 QWidget#ProjectOverview QPushButton#ProjectTaskText:focus { border-color: @accent@; }
 QWidget#ProjectOverview QPushButton#ProjectTaskText:disabled { color: @muted@; }
 QWidget#ProjectOverview QLabel#ProjectTaskEmpty { color: @muted@; font-size: 12px; }
@@ -557,29 +794,29 @@ QWidget#ProjectOverview QLabel#ProjectOverviewValue[tone="success"] { color: @su
 QWidget#ProjectOverview QLabel#ProjectOverviewValue[tone="accent"] { color: @accent@; }
 QWidget#ProjectOverview QLabel#ProjectOverviewValue[tone="warning"] { color: @warning@; }
 QWidget#ProjectOverview QProgressBar#ProjectProgress { background: @border@; border: none; border-radius: 3px; max-height: 6px; }
-QWidget#ProjectOverview QProgressBar#ProjectProgress::chunk { background: @accent@; border-radius: 3px; }
+QWidget#ProjectOverview QProgressBar#ProjectProgress::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 @accent_top@,stop:1 @accent_bottom@); border-radius: 3px; }
 
 /* Materials */
 QWidget#ProjectOverview QFrame#ProjectMaterialRow {
     background: @soft@;
     border: 1px solid @border@;
-    border-radius: 8px;
-    margin: 1px 0px;
+    border-radius: 10px;
+    margin: 2px 0px;
 }
 QWidget#ProjectOverview QFrame#ProjectMaterialRow:hover {
     background: @accent_soft@;
-    border-color: @accent@;
+    border-color: @accent_border@;
 }
 QWidget#ProjectOverview QPushButton#ProjectMaterialName { font-size: 13px; font-weight: 500; color: @text@; }
-QWidget#ProjectOverview QPushButton#ProjectMaterialName:hover { color: @accent@; }
+QWidget#ProjectOverview QPushButton#ProjectMaterialName:hover { color: @accent_ink@; }
 QWidget#ProjectOverview QLabel#ProjectMaterialMeta { font-size: 11px; color: @muted@; }
 
 /* Side rail */
-QWidget#ProjectOverview QWidget#ProjectContextRail { background: @soft@; border: 1px solid @border@; border-radius: 12px; }
-QWidget#ProjectOverview QWidget#ProjectContextRail QFrame#ProjectOverviewCard { border-top: none; }
-QWidget#ProjectOverview QLabel#ProjectPropertyValue { font-size: 12px; color: @text@; }
-QWidget#ProjectOverview QLabel#ProjectLifecycleBadge { background: @accent_soft@; color: @accent@; border-radius: 5px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
-QWidget#ProjectOverview QLabel#ProjectMilestoneTitle { font-size: 13px; color: @text@; }
+QWidget#ProjectOverview QWidget#ProjectContextRail { background: @soft@; border: 1px solid @border@; border-radius: 14px; }
+QWidget#ProjectOverview QWidget#ProjectContextRail QFrame#ProjectOverviewCard { background: transparent; border-top: none; }
+QWidget#ProjectOverview QLabel#ProjectPropertyValue { font-size: 12px; color: @text@; font-weight: 500; }
+QWidget#ProjectOverview QLabel#ProjectLifecycleBadge { background: @accent_soft@; color: @accent_ink@; border: 1px solid @accent_border@; border-radius: 6px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
+QWidget#ProjectOverview QLabel#ProjectMilestoneTitle { font-size: 13px; color: @text@; font-weight: 500; }
 QWidget#ProjectOverview QLabel#ProjectRowMeta { font-size: 11px; color: @muted@; }
 QWidget#ProjectOverview QLabel#ProjectActivityTitle { font-size: 13px; color: @text@; font-weight: 600; }
 
@@ -589,7 +826,7 @@ QListWidget#ProjectTaskList { background: transparent; border: none; padding: 4p
 QListWidget#ProjectTaskList::item {
     border: none;
     padding: 0px;
-    margin: 2px 0px;
+    margin: 3px 0px;
     background: transparent;
 }
 QListWidget#ProjectTaskList::item:selected {
@@ -599,7 +836,7 @@ QListWidget#ProjectTaskList::item:selected {
 QFrame#ProjectTaskItemCard {
     background: @surface@;
     border: 1px solid @border@;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 QFrame#ProjectTaskItemCard:hover {
     background: @soft@;
@@ -607,7 +844,7 @@ QFrame#ProjectTaskItemCard:hover {
 }
 QFrame#ProjectTaskItemCard[selected="true"] {
     background: @accent_soft@;
-    border-color: @accent@;
+    border-color: @accent_border@;
 }
 
 QLabel#ProjectTaskItemTitle {
@@ -621,8 +858,8 @@ QLabel#ProjectTaskItemMeta {
 }
 
 QToolButton#ProjectTaskItemStatusBtn {
-    border-radius: 6px;
-    padding: 4px 10px;
+    border-radius: 12px;
+    padding: 4px 11px;
     font-size: 12px;
     font-weight: 500;
     min-height: 22px;
@@ -640,11 +877,12 @@ QToolButton#ProjectTaskItemStatusBtn[taskStatus="planned"]:hover {
 QToolButton#ProjectTaskItemStatusBtn[taskStatus="active"] {
     background: @accent_soft@;
     color: @accent_ink@;
-    border: 1px solid @accent@;
+    border: 1px solid @accent_border@;
     font-weight: 600;
 }
 QToolButton#ProjectTaskItemStatusBtn[taskStatus="active"]:hover {
-    background: @accent_hover@;
+    background: @accent@;
+    border-color: @accent@;
     color: #ffffff;
 }
 QToolButton#ProjectTaskItemStatusBtn[taskStatus="done"] {

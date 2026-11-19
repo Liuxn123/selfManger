@@ -396,6 +396,7 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(self.navigation, 1)
         help_button = button("使用说明", self.show_guide)
         help_button.setObjectName("SidebarHelp")
+        self.help_button = help_button
         version = QLabel("便携模式" if self.store.portable_root else "本机模式")
         version.setObjectName("BrandSub")
         version.setToolTip("当前工作空间的运行模式")
@@ -1114,9 +1115,23 @@ class MainWindow(QMainWindow):
         if index == 1 and self.navigation.currentRow() == self.SAFETY:
             self.refresh_tasks()
 
-    def page_changed(self, index: int) -> None:
+    def refresh_theme_icons(self) -> None:
+        if not hasattr(self, "navigation"):
+            return
+        from .design import tokens
+        t = tokens()
+        current = self.navigation.currentRow()
         for row, icon in enumerate((0, 8, 3, 5, 7)):
-            self.navigation.item(row).setIcon(nav_icon(icon, "#1769e8" if row == index else "#7890b1"))
+            item = self.navigation.item(row)
+            if item is not None:
+                item.setIcon(nav_icon(icon, t["accent"] if row == current else t["sidebar_muted"]))
+        if hasattr(self, "help_button"):
+            self.help_button.setIcon(nav_icon(6, t["secondary"]))
+        if hasattr(self, "notification_button"):
+            self.notification_button.setIcon(nav_icon(11, t["secondary"]))
+
+    def page_changed(self, index: int) -> None:
+        self.refresh_theme_icons()
         self.update_task_timer()
         if index == self.TODAY and not self.today_page.loaded_once:
             self.today_page.refresh()

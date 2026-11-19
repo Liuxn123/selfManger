@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, QRect
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import Qt, QRect, QPointF
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
     QSizePolicy, QStyle, QFrame, QLabel, QGridLayout, QCheckBox, QProgressBar, QScrollArea,
     QToolButton, QMenu)
@@ -52,43 +52,86 @@ class PreviewLabel(QLabel):
         self.setFixedHeight(metrics.lineSpacing() * len(output) + 4)
 
 
+_PROJECT_TILE_GRADIENTS = (
+    ("#4f6ef2", "#324ec9"),  # Indigo
+    ("#f05972", "#d13350"),  # Rose
+    ("#f2a33a", "#d47d17"),  # Amber
+    ("#8862f2", "#653fd6"),  # Violet
+    ("#22b587", "#0d8a64"),  # Emerald
+)
+
+
 class ProjectCardDelegate(TodayDelegate):
     def __init__(self, parent):
         super().__init__(parent, "project")
-        self.row_height = 66
+        self.row_height = 74
 
     def paint(self, painter, option, index):
-        rect = option.rect.adjusted(2, 2, -2, -2)
+        rect = option.rect.adjusted(2, 3, -2, -3)
         data = index.data(ROW_DATA) or {}
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipRect(option.rect)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        bg = "accent_soft" if selected else "soft" if hovered else "surface"
-        border = "accent" if selected else "border_strong" if hovered else "border"
-        painter.setPen(QPen(ui_color(border), 1))
-        painter.setBrush(ui_color(bg))
-        painter.drawRoundedRect(rect, 8, 8)
+        t = tokens()
+        bg = t["surface"] if selected else t["surface"] if hovered else t["surface"]
+        if selected:
+            card_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            card_grad.setColorAt(0.0, QColor(t["accent_soft"]))
+            card_grad.setColorAt(1.0, QColor(t["surface"]))
+            painter.setBrush(card_grad)
+            painter.setPen(QPen(QColor(t["accent_border"]), 1.2))
+        elif hovered:
+            painter.setBrush(QColor(t["surface"]))
+            painter.setPen(QPen(QColor(t["border_strong"]), 1))
+        else:
+            painter.setBrush(QColor(bg))
+            painter.setPen(QPen(QColor(t["border"]), 1))
+        painter.drawRoundedRect(rect, 10, 10)
         if selected:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(ui_color("accent"))
-            painter.drawRoundedRect(QRect(rect.x() + 2, rect.y() + 14, 3, rect.height() - 28), 1, 1)
-        tile = QRect(rect.x() + 12, rect.y() + 15, 32, 32)
-        color = COLORS[data.get("position", 0) % len(COLORS)]
+            bar_grad = QLinearGradient(rect.x(), rect.y() + 12, rect.x(), rect.bottom() - 12)
+            bar_grad.setColorAt(0.0, QColor(t["accent_top"]))
+            bar_grad.setColorAt(1.0, QColor(t["accent_bottom"]))
+            painter.setBrush(bar_grad)
+            painter.drawRoundedRect(QRect(rect.x() + 2, rect.y() + 13, 3, rect.height() - 26), 1.5, 1.5)
+        tile = QRect(rect.x() + 13, rect.y() + 14, 34, 34)
+        top_hex, bot_hex = _PROJECT_TILE_GRADIENTS[data.get("position", 0) % len(_PROJECT_TILE_GRADIENTS)]
+        tile_grad = QLinearGradient(tile.topLeft(), tile.bottomRight())
+        tile_grad.setColorAt(0.0, QColor(top_hex))
+        tile_grad.setColorAt(1.0, QColor(bot_hex))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(ui_color(color))
-        painter.drawRoundedRect(tile, 7, 7)
-        painter.drawPixmap(tile.x() + 8, tile.y() + 8, nav_icon(3, "#ffffff").pixmap(16, 16))
-        x, width = tile.right() + 10, rect.width() - 64
-        t = tokens()
-        self.text(painter, QRect(x, rect.y() + 10, width - 42, 22), data.get("name", ""), t["text"], True, 13)
+        painter.setBrush(tile_grad)
+        painter.drawRoundedRect(tile, 9, 9)
+        painter.drawPixmap(tile.x() + 9, tile.y() + 9, nav_icon(3, "#ffffff").pixmap(16, 16))
+        x = tile.right() + 11
+        width = max(40, rect.right() - x - 12)
         progress = data.get("progress")
-        if isinstance(progress, (int, float)) and not isinstance(progress, bool):
-            prog_val = int(progress)
-            prog_color = t["success"] if prog_val == 100 else t["accent"] if prog_val > 0 else t["muted"]
-            self.text(painter, QRect(rect.right() - 44, rect.y() + 12, 40, 18), f"{prog_val}%", prog_color, prog_val > 0, 11)
-        self.text(painter, QRect(x, rect.y() + 34, width, 18), data.get("id", "") + " · " + data.get("state_label", ""), t["muted"], False, 11)
+        has_progress = isinstance(progress, (int, float)) and not isinstance(progress, bool)
+        title_width = width - (44 if has_progress else 0)
+        self.text(painter, QRect(x, rect.y() + 10, title_width, 21), data.get("name", ""), t["text"], True, 13)
+        if has_progress:
+            prog_val = max(0, min(100, int(progress)))
+            prog_color = t["success"] if prog_val == 100 else t["accent_ink"] if prog_val > 0 else t["muted"]
+            self.text(painter, QRect(rect.right() - 48, rect.y() + 11, 38, 18), f"{prog_val}%", prog_color, prog_val > 0, 11)
+        self.text(painter, QRect(x, rect.y() + 32, width, 17), data.get("id", "") + " · " + data.get("state_label", ""), t["muted"], False, 11)
+        # Subtle progress bar along the bottom of the card
+        track = QRect(x, rect.bottom() - 9, width, 3)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(t["border"]))
+        painter.drawRoundedRect(track, 1.5, 1.5)
+        if has_progress and int(progress) > 0:
+            fill_w = max(6, round(track.width() * min(100, int(progress)) / 100))
+            fill_rect = QRect(track.x(), track.y(), fill_w, track.height())
+            if int(progress) == 100:
+                painter.setBrush(QColor(t["success"]))
+            else:
+                p_grad = QLinearGradient(fill_rect.topLeft(), fill_rect.topRight())
+                p_grad.setColorAt(0.0, QColor(t["accent_top"]))
+                p_grad.setColorAt(1.0, QColor(t["accent_bottom"]))
+                painter.setBrush(p_grad)
+            painter.drawRoundedRect(fill_rect, 1.5, 1.5)
         painter.restore()
 
 
@@ -108,25 +151,37 @@ class ProjectHero(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = self.rect()
-        clip = QPainterPath()
-        clip.addRoundedRect(rect, 14, 14)
-        painter.setClipPath(clip)
+        t = tokens()
         if not self._cover.isNull():
             scaled = self._cover.scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                         Qt.TransformationMode.SmoothTransformation)
-            painter.drawPixmap(rect, scaled, QRect((scaled.width()-rect.width())//2,
-                                                   (scaled.height()-rect.height())//2,
+            painter.drawPixmap(rect, scaled, QRect((scaled.width() - rect.width()) // 2,
+                                                   (scaled.height() - rect.height()) // 2,
                                                    rect.width(), rect.height()))
-            shade = QColor("#f4f8ff"); shade.setAlpha(188); painter.fillRect(rect, shade)
-        if self._cover.isNull():
-            painter.fillRect(rect, ui_color("surface"))
+            shade = QColor(t["surface"])
+            shade.setAlpha(205)
+            painter.fillRect(rect, shade)
+        else:
+            grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            grad.setColorAt(0.0, QColor(t["hero_start"]))
+            grad.setColorAt(0.55, QColor(t["hero_end"]))
+            grad.setColorAt(1.0, QColor(t["surface"]))
+            painter.fillRect(rect, grad)
+            # Subtle ambient glow in the top-right corner
+            glow = QRadialGradient(QPointF(rect.width() * 0.88, rect.height() * 0.15), max(160.0, rect.width() * 0.36))
+            accent = QColor(t["accent"])
+            accent.setAlpha(22)
+            glow.setColorAt(0.0, accent)
+            accent.setAlpha(0)
+            glow.setColorAt(1.0, accent)
+            painter.fillRect(rect, glow)
         painter.end()
         super().paintEvent(event)
 
     def fit(self):
         if self.layout():
             height = self.layout().totalHeightForWidth(self.width())
-            self.setMinimumHeight(max(92, height if height >= 0 else self.layout().sizeHint().height()))
+            self.setMinimumHeight(max(96, height if height >= 0 else self.layout().sizeHint().height()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -137,18 +192,23 @@ class MilestoneRail(QWidget):
     def __init__(self, color, last=False, parent=None):
         super().__init__(parent)
         self.color, self.last = color, last
-        self.setFixedWidth(18)
+        self.setFixedWidth(20)
         self.setMinimumHeight(38)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(ui_color("border"), 2))
+        painter.setPen(QPen(ui_color("border_strong"), 1.5))
         if not self.last:
-            painter.drawLine(9, 10, 9, self.height())
+            painter.drawLine(10, 14, 10, self.height())
+        base = QColor(self.color)
+        halo = QColor(base)
+        halo.setAlpha(46)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(self.color))
-        painter.drawEllipse(4, 4, 10, 10)
+        painter.setBrush(halo)
+        painter.drawEllipse(3, 3, 14, 14)
+        painter.setBrush(base)
+        painter.drawEllipse(6, 6, 8, 8)
         painter.end()
 
 
@@ -328,12 +388,16 @@ class ProjectOverview(QWidget):
                 continue
             line = QHBoxLayout()
             line.addWidget(label(caption, "TodayMuted"))
-            property_value = PreviewLabel(str(value), "ProjectPropertyValue")
-            property_value.setToolTip(str(value))
             if caption == "状态":
-                property_value.setObjectName("ProjectLifecycleBadge")
-                property_value.setProperty("state", project.get("state", "unknown"))
-            line.addWidget(property_value, 1)
+                badge = label(str(value), "ProjectLifecycleBadge")
+                badge.setProperty("state", project.get("state", "unknown"))
+                badge.setToolTip(str(value))
+                line.addWidget(badge, 0)
+                line.addStretch(1)
+            else:
+                property_value = PreviewLabel(str(value), "ProjectPropertyValue")
+                property_value.setToolTip(str(value))
+                line.addWidget(property_value, 1)
             self.properties_body.addLayout(line)
         milestone_items = milestones or []
         milestone_stats = milestone_snapshot(milestone_items)

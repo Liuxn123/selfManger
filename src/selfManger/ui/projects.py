@@ -30,7 +30,7 @@ from ..project_read_models import (LEGACY_MILESTONE_STATES, MILESTONE_STATES, da
 from ..workbench import project_context
 from ..project_git import validate_project_repository_url
 from .components import FlowLayout, nav_icon
-from .design import tokens
+from .design import markdown_stylesheet, render_styled_markdown, tokens
 from .tasks import ReadWorker
 from .project_initialization import ProjectInitializationPanel
 from .project_skills import ProjectSkillsDialog
@@ -43,12 +43,24 @@ from .presentation import markdown_preserving_linebreaks
 
 
 
+def _configure_markdown_browser(view: QTextBrowser) -> None:
+    view.setProperty("styledMarkdown", True)
+    view.document().setDocumentMargin(16)
+    view.document().setDefaultStyleSheet(markdown_stylesheet())
+
+
+def _set_styled_markdown(view: QTextBrowser, text: str) -> None:
+    render_styled_markdown(view, text)
+
+
 class ProjectLogView(QWidget):
     """Present dated entries while keeping HANDOFF as the single source."""
     def __init__(self, view):
         super().__init__()
         self.view, self.text, self.entries = view, "", []
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         row = QHBoxLayout()
         self.selector = QComboBox()
         self.selector.currentIndexChanged.connect(self.render)
@@ -73,10 +85,11 @@ class ProjectLogView(QWidget):
     def render(self, *_):
         row = self.selector.currentIndex()
         if self.all.isChecked():
-            self.view.setMarkdown(self.text)
+            _set_styled_markdown(self.view, self.text)
         elif 0 <= row < len(self.entries):
-            self.view.setMarkdown(self.entries[row][1])
+            _set_styled_markdown(self.view, self.entries[row][1])
         else:
+            self.view.setProperty("_markdownSource", None)
             self.view.setPlainText("还没有按日期记录的日志。可在 Obsidian 中打开 HANDOFF.md，直接编写日志与交接内容。")
 
 
@@ -540,7 +553,7 @@ class ProjectPage(QWidget):
         heading.addLayout(title_group, 1)
         self.new_button = QPushButton("选择工作区")
         self.new_button.setProperty("primary", True)
-        self.new_button.setIcon(nav_icon(9))
+        self.new_button.setIcon(nav_icon(9, "#ffffff"))
         self.new_button.clicked.connect(self.create_project)
         heading.addWidget(self.new_button)
         self.obsidian_button = QPushButton("在 Obsidian 中编辑")
@@ -611,7 +624,7 @@ class ProjectPage(QWidget):
         self.table.setItemDelegateForColumn(0, ProjectCardDelegate(self.table))
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.table.verticalHeader().setDefaultSectionSize(66)
+        self.table.verticalHeader().setDefaultSectionSize(74)
         self.table.itemSelectionChanged.connect(self.selection_changed)
         left.addWidget(self.table, 1)
         self.message = QLabel("请选择已有工作区，或选择一个空文件夹初始化。")
@@ -635,13 +648,15 @@ class ProjectPage(QWidget):
         hero.setObjectName("ProjectHero")
         hero.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         hero_layout = QVBoxLayout(hero)
-        hero_layout.setContentsMargins(24, 16, 24, 8)
+        hero_layout.setContentsMargins(26, 20, 26, 16)
+        hero_layout.setSpacing(12)
         hero_heading = QHBoxLayout()
+        hero_heading.setSpacing(14)
         self.project_icon = QLabel()
         self.project_icon.setObjectName("ProjectIcon")
-        self.project_icon.setPixmap(nav_icon(3, "#ffffff").pixmap(26, 26))
+        self.project_icon.setPixmap(nav_icon(3, "#ffffff").pixmap(24, 24))
         self.project_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.project_icon.setFixedSize(40, 40)
+        self.project_icon.setFixedSize(46, 46)
         hero_heading.addWidget(self.project_icon)
         hero_text = QVBoxLayout()
         hero_text.setSpacing(3)
@@ -654,6 +669,7 @@ class ProjectPage(QWidget):
         hero_text.addWidget(self.project_identity)
         hero_heading.addLayout(hero_text, 1)
         self.edit_project_info_button = QPushButton("编辑信息")
+        self.edit_project_info_button.setObjectName("ProjectHeaderLink")
         self.edit_project_info_button.clicked.connect(self.edit_project_info)
         hero_heading.addWidget(self.edit_project_info_button, 0, Qt.AlignmentFlag.AlignTop)
         hero_layout.addLayout(hero_heading)
@@ -666,6 +682,7 @@ class ProjectPage(QWidget):
         hero_layout.addWidget(self.project_meta)
         self.project_prompt_button = QPushButton("AI 提示词")
         self.project_prompt_button.setProperty("primary", True)
+        self.project_prompt_button.setIcon(nav_icon(14, "#ffffff"))
         self.project_prompt_button.clicked.connect(self.show_project_prompt)
         hero_actions = FlowLayout()
         self.project_more_button = QToolButton()
@@ -700,6 +717,8 @@ class ProjectPage(QWidget):
             view = QTextEdit() if index >= 3 else QTextBrowser()
             if isinstance(view, QTextBrowser):
                 view.setOpenExternalLinks(True)
+                view.setObjectName("ProjectMarkdownPreview")
+                _configure_markdown_browser(view)
             view.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
             text_option = QTextOption()
             text_option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -797,7 +816,8 @@ class ProjectPage(QWidget):
     def _build_agent_documents(self):
         self.agent_page = QWidget()
         layout = QVBoxLayout(self.agent_page)
-        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
         toolbar = FlowLayout()
         self.agent_document_choice = QComboBox()
         self.agent_document_choice.setAccessibleName("Agent 协作文档")
@@ -812,7 +832,9 @@ class ProjectPage(QWidget):
         self.project_docs = QStackedWidget()
         self.log_view = ProjectLogView(self.views[2])
         self.summary_view = QTextBrowser()
+        self.summary_view.setObjectName("ProjectMarkdownPreview")
         self.summary_view.setOpenExternalLinks(True)
+        _configure_markdown_browser(self.summary_view)
         for title, widget, relative in (
                 ("当前状态", self.views[0], self.document_paths[0]),
                 ("日志与交接", self.log_view, self.document_paths[2]),
@@ -929,6 +951,7 @@ class ProjectPage(QWidget):
         self.project_file_preview = QTextBrowser()
         self.project_file_preview.setObjectName("ProjectMarkdownPreview")
         self.project_file_preview.setOpenExternalLinks(True)
+        _configure_markdown_browser(self.project_file_preview)
         splitter.addWidget(self.project_file_preview)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 3)
@@ -1004,8 +1027,9 @@ class ProjectPage(QWidget):
             if is_note or report.get("markdown"):
                 parent = str(Path(report["path"]).parent) + os.sep
                 self.project_file_preview.document().setBaseUrl(QUrl.fromLocalFile(parent))
-                self.project_file_preview.setMarkdown(markdown_preserving_linebreaks(report["text"]))
+                _set_styled_markdown(self.project_file_preview, markdown_preserving_linebreaks(report["text"]))
             else:
+                self.project_file_preview.setProperty("_markdownSource", None)
                 self.project_file_preview.setPlainText(report["text"])
 
         self.window.submit(None, "预览项目文件", lambda _context: read(project["id"], relative),
@@ -1922,7 +1946,7 @@ class ProjectPage(QWidget):
                                    reverse=True)
             self.populate_project_files(material_rows, (report.get("notes_error"), report.get("project_documents_error")))
             blocks = report["summaries"]
-            self.summary_view.setMarkdown("\n\n---\n\n".join(reversed(blocks)) if blocks else "还没有阶段总结。可在 Obsidian 中打开 HANDOFF.md 并自行补充。")
+            _set_styled_markdown(self.summary_view, "\n\n---\n\n".join(reversed(blocks)) if blocks else "还没有阶段总结。可在 Obsidian 中打开 HANDOFF.md 并自行补充。")
             snapshot = report["snapshot"]
             self.overview_tasks = {task["id"]: task for task in report["linked_tasks"]}
             self.populate_shared_project_task_lists(item, tasks=report["linked_tasks"],
@@ -1948,6 +1972,7 @@ class ProjectPage(QWidget):
             for index, (view, document) in enumerate(zip(self.views, report["documents"])):
                 view.document().setBaseUrl(QUrl.fromLocalFile(str(Path(document["path"]).parent) + os.sep))
                 if index in self.document_errors:
+                    view.setProperty("_markdownSource", None)
                     view.setPlainText("这份文档暂时无法读取：" + self.document_errors[index] + "\n请打开项目文件夹检查；其他资料仍可查看。原文件未改动。")
                 elif index == 2:
                     self.log_view.set_text(document["text"])
@@ -1955,7 +1980,7 @@ class ProjectPage(QWidget):
                     self.project_context_originals[self.document_paths[index]] = document["text"]
                     view.setPlainText(document["text"])
                 else:
-                    view.setMarkdown(document["text"])
+                    _set_styled_markdown(view, document["text"])
             self.update_selection_actions()
         # A dedicated read does not compete with the selected lifecycle task's resource identity.
         def start_loading():
