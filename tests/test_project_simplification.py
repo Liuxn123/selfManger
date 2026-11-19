@@ -106,11 +106,13 @@ class ProjectSimplificationTests(unittest.TestCase):
     def test_first_step_creates_with_profile_and_default_rules(self):
         window = self.make_window()
         dialog = ProjectDialog(window.project_page)
-        dialog.name.setText("快速项目")
-        dialog.folder_name.setText("quick-project")
+        dialog.name.setText("Quick Project")
+        self.assertEqual(dialog.folder_name.text(), "quick-project")
         dialog.goal.setPlainText("测试默认创建流程")
         panel = dialog.initialization_panel
         panel.project_type.setCurrentText("Python")
+        self.assertFalse(dialog.code_hint.isHidden())
+        self.assertTrue(panel.tabBar().isHidden())
         panel.rules.setPlainText("高级配置草稿")
         self.assertFalse(dialog.create_button.isHidden())
         dialog.create_button.click()
@@ -133,6 +135,7 @@ class ProjectSimplificationTests(unittest.TestCase):
         dialog.name.setText("示例项目")
         dialog.folder_name.setText("sample-project")
         dialog.goal.setPlainText("交付可验证结果")
+        dialog.initialization_panel.project_type.setCurrentText("Python")
         with timer.measure("construction"):
             prompt = ProjectPromptDialog(window, {"name": "示例项目", "id": "P-TEST", "directory": str(self.root)})
         for theme in ("light", "dark"):

@@ -16,7 +16,7 @@ from ..domain import UserError
 from ..project_initialization import (BUILTIN_TEMPLATES, validate_selection, validate_template,
                                       load_template, load_rules, save_template,
                                       load_project_defaults, PROJECT_DIRECTORY_PROFILES,
-                                      PROJECT_TYPE_PROFILES)
+                                      PROJECT_TYPE_PROFILES, template_file_destinations)
 from .tasks import ReadWorker
 
 
@@ -32,6 +32,7 @@ class ProjectInitializationPanel(QTabWidget):
         page = QWidget()
         layout = QVBoxLayout(page)
         toolbar = QHBoxLayout()
+        toolbar.addWidget(QLabel("开发模板"))
         self.template_choice = QComboBox()
         for template in self.templates:
             self.template_choice.addItem(template["name"])
@@ -160,10 +161,7 @@ class ProjectInitializationPanel(QTabWidget):
         project_type = self.project_type.currentText()
         profile = PROJECT_TYPE_PROFILES.get(project_type, "general")
         directories = [*self.project_layout["management_directories"], *PROJECT_DIRECTORY_PROFILES[profile]]
-        self.structure_hint.setText(
-            f"{project_type}：创建目录 {', '.join(directories)}。"
-            "代码、数据、素材和输出目录留在项目自身，不接入 Obsidian；可取消不需要的笔记、任务或文档入口。"
-        )
+        self.structure_hint.setText(f"将创建 {'、'.join(directories)}。")
 
     def _add_resource(self, listing, entry, checked=False):
         location = entry.get("path", "")
@@ -259,6 +257,7 @@ class ProjectInitializationPanel(QTabWidget):
         try:
             directory, values = self.preview_context()
             selection = self.selection()
+            template_files = template_file_destinations(selection, self.project_layout)
         except UserError as exc:
             self.confirmation.setPlainText("请返回检查初始化选项：\n" + str(exc))
             return
@@ -275,12 +274,13 @@ class ProjectInitializationPanel(QTabWidget):
                 + "<h3>按类型创建的目录</h3>"
                 + items([{"name": name} for name in [*self.project_layout["management_directories"], *selection["project_directories"]]], "无。")
                 + "<h3>接入 Obsidian 的快捷入口</h3>"
-                + items([{"name": name} for name in selection["vault_subdirs"]], "仅项目入口说明。")
+                + items([{"name": name} for name in selection["vault_subdirs"]] if values["VAULT_ENABLED"] else [],
+                        "未开启 Obsidian 接入。")
                 + "<p>项目任务 Markdown 是 SQLite 生成的备份；个人计划/待办只保存在主 SQLite。"
                 "源码、数据集、依赖、构建结果和输出目录不创建 Obsidian 联接。</p>"
                 + "<h3>创建内容</h3><p>结构、规则与背景就绪；任务预置 T-001 核对规划，里程碑留空，不生成通用阶段。规划状态为草案，须经用户确认。</p>")
-        if template["files"]:
-            text += "<h3>自定义模板附加文件</h3><ul>" + "".join("<li>" + escape(path) + "</li>" for path in template["files"]) + "</ul>"
+        if template_files:
+            text += "<h3>自定义模板附加文件</h3><ul>" + "".join("<li>" + escape(path) + "</li>" for path in template_files) + "</ul>"
         text += "<p>仅创建文件，不运行技能脚本。创建后复制同一接手提示词；需求留空时，首轮先核对目标并请你确认规划。</p>"
         self.confirmation.setHtml(text)
 

@@ -2,6 +2,13 @@
 from __future__ import annotations
 
 CONVENTION_VERSION = "2026-11-v1"
+CODE_DIRECTORY = "code"
+CODE_PROJECT_GUIDANCE = (
+    f"新建代码类项目时，在项目根目录下创建 `{CODE_DIRECTORY}/`，将源码、测试、脚本、"
+    f"依赖配置和运行环境放在其中。创建 Python 虚拟环境时使用 `{CODE_DIRECTORY}/.venv`，"
+    f"安装依赖和执行构建时以 `{CODE_DIRECTORY}/` 为工作目录。项目管理文档保留在项目根目录及 `agent/`。"
+    "接手已有实现时，沿用已确认的工程结构，迁移需单独确认。"
+)
 
 MAIN_PROMPT = """请接手项目「{{NAME}}」（{{ID}}）。
 项目真实目录：{{PATH}}。
@@ -60,6 +67,7 @@ HANDOFF.md 追加当轮实际改动与验证证据，不列下一步。
 5. 执行与收尾
 - 遵守本轮范围和项目已有授权，保留用户内容、任务编号与完成状态。
 - 创建前先查重。
+- {{CODE_PROJECT_GUIDANCE}}
 - 提交、合并等操作以 AGENTS.md 中的项目授权为准；没有明确授权时不提交。
 - 只要求了解、分析或文档时，不自动安装、启动或修改业务代码。
 - 按变更风险完成必要验证；不把计划、推测或未执行的检查写成已验证结果。
@@ -111,7 +119,7 @@ AGENT_WORKFLOW += "\n" + TASK_FORMAT
 
 
 def project_prompt(name: str, identity: str, directory: str, request="", references=()) -> str:
-    text = MAIN_PROMPT
+    text = MAIN_PROMPT.replace("{{CODE_PROJECT_GUIDANCE}}", CODE_PROJECT_GUIDANCE)
     for key, value in {"NAME": name, "ID": identity, "PATH": directory}.items():
         text = text.replace("{{" + key + "}}", value)
     if references:

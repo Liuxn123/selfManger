@@ -7,8 +7,9 @@ from PySide6.QtCore import QObject, QEvent
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QLineEdit,
                               QMessageBox, QPushButton, QToolButton, QWidget)
 from selfManger.domain import UserError
+from selfManger.obsidian import project_file_shortcuts
 from selfManger.project_read_models import milestone_rows
-from selfManger.ui.projects import ProjectInfoDialog
+from selfManger.ui.projects import ProjectInfoDialog, ProjectShortcutsDialog
 from tests import test_project_task_interactions as fixture
 from tests.support import evidence_root
 from selfManger.runtime import TaskContext
@@ -105,6 +106,8 @@ class ProjectCompactTests(unittest.TestCase):
             self.app.processEvents()
             self.assertEqual(page.overview.layout_mode, 'narrow' if theme == 'narrow' else 'wide')
             self.assertGreater(page.overview.tasks_card.width(), 0)
+            self.assertEqual(page.obsidian_button.y(), page.obsidian_shortcuts_button.y())
+            self.assertGreater(page.obsidian_shortcuts_button.x(), page.obsidian_button.x())
             self.assertTrue(window.grab().save(str(evidence_root() / f'project-compact-{theme}.png')))
         workspace.set_archived(identity, True, TaskContext())
         page.set_state_filter('archived')
@@ -123,11 +126,9 @@ class ProjectCompactTests(unittest.TestCase):
         self.assertIs(page.documents.currentWidget(), page.project_material_page)
         page.documents.setCurrentWidget(page.overview)
         self.assertTrue(window.grab().save(str(evidence_root() / 'project-compact-archived.png')))
-        # The menu action reaches the existing lifecycle handler; the visible resume button also does.
         with patch.object(page, 'selected', return_value=None) as selected:
-            page.archive_project_action.trigger()
             page.archive_button.click()
-            self.assertEqual(selected.call_count, 2)
+            self.assertEqual(selected.call_count, 1)
         workspace.set_archived(identity, False, TaskContext())
         page.set_state_filter('active')
         page.preferred_project = identity
@@ -136,6 +137,42 @@ class ProjectCompactTests(unittest.TestCase):
         self.assertTrue(page.edit_project_info_button.isEnabled())
         self.assertTrue(page.upload_project_material_button.isEnabled())
         self.assertTrue(all(c.isEnabled() for c in page.overview.tasks_card.findChildren(QCheckBox) if not c.isHidden()))
+
+    def test_header_shortcuts_button_adds_and_removes_selected_files(self):
+        window, page, workspace, identity = self.seed()
+        (workspace.root / "myself/.obsidian").mkdir()
+        source = workspace.path(workspace.project(identity)["path"] + "/README.md")
+        original = source.read_bytes()
+        self.assertFalse(page.archive_button.isHidden())
+        self.assertTrue(page.delete_project_button.isHidden())
+
+        def choose(dialog):
+            self.assertIsInstance(dialog, ProjectShortcutsDialog)
+            dialog.add_files()
+            self.assertEqual(dialog.files(), ["README.md"])
+            dialog.show()
+            self.app.processEvents()
+            self.assertTrue(dialog.grab().save(str(evidence_root() / "project-file-shortcuts.png")))
+            dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
+            return dialog.result()
+
+        with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(source)], "")), \
+             patch.object(ProjectShortcutsDialog, "exec", choose):
+            page.obsidian_shortcuts_button.click()
+            self.settle(window)
+        self.assertEqual(project_file_shortcuts(workspace, identity)["files"], ["README.md"])
+
+        def remove(dialog):
+            dialog.listing.setCurrentRow(0)
+            dialog.remove_button.click()
+            dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
+            return dialog.result()
+
+        with patch.object(ProjectShortcutsDialog, "exec", remove):
+            page.obsidian_shortcuts_button.click()
+            self.settle(window)
+        self.assertEqual(project_file_shortcuts(workspace, identity)["files"], [])
+        self.assertEqual(source.read_bytes(), original)
 
     def test_edit_info_upload_and_open_summary_material(self):
         window, page, workspace, identity = self.seed()
@@ -285,7 +322,7 @@ class ProjectCompactTests(unittest.TestCase):
         for archived in (True, False):
             with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question, \
                  patch.object(QMessageBox, "exec", side_effect=AssertionError("触发了第二次确认")):
-                page.archive_project_action.trigger()
+                page.archive_button.click()
                 self.settle(window)
                 question.assert_called_once()
             self.assertEqual(page.selected()["state"], "archived" if archived else "active")

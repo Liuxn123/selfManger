@@ -687,6 +687,11 @@ QWidget#ProjectPage QFrame#ProjectHero QToolButton#ProjectHeaderLink:checked {
     color: @accent_ink@;
     font-weight: 600;
 }
+QWidget#ProjectPage QFrame#ProjectHero QPushButton#ProjectHeaderLink:disabled {
+    background: @soft@;
+    border-color: @border@;
+    color: @disabled@;
+}
 
 /* Project filter chip */
 QWidget#ProjectPage QToolButton#ProjectFilterChip {

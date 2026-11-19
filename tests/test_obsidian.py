@@ -4,9 +4,11 @@ import unittest
 from tests.support import TestDirectory
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from unittest.mock import patch
 
 from selfManger.domain import UserError
-from selfManger.obsidian import project_uri, index_uri
+from selfManger.obsidian import (index_uri, project_file_shortcuts, project_uri,
+                                save_project_file_shortcuts)
 from selfManger.project_workspaces import ProjectWorkspace, field
 from selfManger.runtime import TaskContext
 
@@ -101,6 +103,54 @@ class ObsidianTests(unittest.TestCase):
         self.assertIn("| paused |", index.read_text(encoding="utf-8"))
         self.assertIn("人工导航保留", index.read_text(encoding="utf-8"))
         self.assertEqual(parse_qs(urlparse(index_uri(self.workspace, True)["uri"]).query)["path"], [str(index.with_name("归档项目索引.md"))])
+
+    def test_file_shortcuts_survive_archive_and_removal_preserves_originals(self):
+        project = self.workspace.create("快捷方式项目", "核对文件链接生命周期", True, self.context)
+        identity = project["project_id"]
+        source = Path(project["directory"]) / "文档/说明 # [初版].pdf"
+        source.write_bytes(b"test original")
+        report = save_project_file_shortcuts(
+            self.workspace, identity, ["README.md", "文档/" + source.name], None)
+        shortcut = Path(report["path"])
+        entry = self.workspace.root / self.workspace.project(identity)["vault_entry"]
+        saved = project_file_shortcuts(self.workspace, identity)
+        self.assertIn(source.as_uri(), saved["original"])
+        self.assertIn("README.md", saved["files"])
+        self.assertTrue(entry.exists())
+        self.workspace.set_archived(identity, True, self.context)
+        self.assertFalse(shortcut.exists())
+        self.assertFalse(entry.exists())
+        self.workspace.set_archived(identity, False, self.context)
+        self.assertTrue(entry.exists())
+        self.assertEqual(shortcut.read_text(encoding="utf-8"), saved["original"])
+        save_project_file_shortcuts(self.workspace, identity, ["README.md"], saved["original"])
+        updated = project_file_shortcuts(self.workspace, identity)
+        self.assertEqual(updated["files"], ["README.md"])
+        with self.assertRaisesRegex(UserError, "已变化"):
+            save_project_file_shortcuts(self.workspace, identity, [], saved["original"])
+        save_project_file_shortcuts(self.workspace, identity, [], updated["original"])
+        self.assertFalse(shortcut.exists())
+        self.assertEqual(source.read_bytes(), b"test original")
+
+    def test_shortcuts_are_restored_if_project_entry_cannot_be_hidden(self):
+        project = self.workspace.create("归档回退", "模拟 Vault 入口操作失败", True, self.context)
+        identity = project["project_id"]
+        report = save_project_file_shortcuts(self.workspace, identity, ["README.md"], None)
+        status = Path(project["directory"]) / "agent/STATUS.md"
+        previous = status.read_bytes()
+        original_set_link = self.workspace._set_vault_entry_link
+
+        def fail_hide(item, directory, present):
+            if not present:
+                raise UserError("模拟入口被占用")
+            original_set_link(item, directory, present)
+
+        with patch.object(self.workspace, "_set_vault_entry_link", side_effect=fail_hide):
+            with self.assertRaisesRegex(UserError, "模拟入口被占用"):
+                self.workspace.set_archived(identity, True, self.context)
+        self.assertTrue(Path(report["path"]).is_file())
+        self.assertEqual(status.read_bytes(), previous)
+        self.assertIn("归档回退", (self.workspace.root / "myself/03-项目/项目总览.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

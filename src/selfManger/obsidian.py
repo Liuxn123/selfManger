@@ -5,8 +5,9 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from .domain import UserError
+from .project_shortcuts import ProjectShortcuts
 from .project_workspaces import (ProjectWorkspace, MANAGEMENT_FILES, LEGACY_MANAGEMENT_FILES,
-                                linked, lifecycle_state)
+                                STATES, field, linked, lifecycle_state)
 
 
 def open_uri(path: Path) -> str:
@@ -21,6 +22,33 @@ def require_vault(path: Path) -> None:
         raise UserError("知识库根目录和 .obsidian 配置不能使用联接或符号链接。")
 
 
+def shortcut_project(workspace: ProjectWorkspace, identity: str) -> dict:
+    require_vault(workspace.path("myself"))
+    item = workspace.project(identity)
+    status = workspace.read(workspace.path(item["path"] + "/agent/STATUS.md"))
+    state = lifecycle_state(status)
+    if field(status, "project_id") != identity or state not in STATES:
+        raise UserError("项目状态或编号需要检查，请刷新项目。")
+    if state == "archived":
+        raise UserError("项目已归档，请先重新启用再管理 Obsidian 文件快捷方式。")
+    return item
+
+
+def project_file_shortcuts(workspace: ProjectWorkspace, identity: str) -> dict:
+    item = shortcut_project(workspace, identity)
+    path, original, files = ProjectShortcuts(workspace, item).snapshot()
+    return {"directory": str(workspace.path(item["path"])), "files": files, "original": original,
+            "uri": open_uri(path) if path and path.suffix == ".md" else "", "path": str(path or "")}
+
+
+def save_project_file_shortcuts(workspace: ProjectWorkspace, identity: str, files: list[str],
+                                original: str | None) -> dict:
+    with workspace.lock("EditObsidianShortcuts"):
+        item = shortcut_project(workspace, identity)
+        report = ProjectShortcuts(workspace, item).save(files, original)
+    return report
+
+
 def require_document_subdir(item: dict, name: str) -> None:
     """Keep file/folder opening within the registered document scope."""
     subdirs = item.get("vault_subdirs")
@@ -33,7 +61,8 @@ def require_document_subdir(item: dict, name: str) -> None:
 def project_uri(workspace: ProjectWorkspace, identity: str, relative: str) -> dict:
     item = workspace.project(identity)
     if relative not in MANAGEMENT_FILES and relative not in LEGACY_MANAGEMENT_FILES and relative != "任务/项目任务.md" and not (
-            relative.startswith("笔记/") and len(Path(relative).parts) == 2 and relative.lower().endswith(".md")):
+            relative.startswith(("笔记/", "文档/")) and len(Path(relative).parts) == 2
+            and relative.lower().endswith(".md")):
         raise UserError("请选择项目管理文档或项目笔记。")
     source = workspace.path(item["path"] + "/" + relative)
     if not source.is_file():

@@ -23,6 +23,7 @@ from .project_prompts import AGENT_WORKFLOW, prompt_document
 from .project_initialization import (validate_selection, initialization_files,
                                     MANAGEMENT_DIRECTORIES, load_project_defaults)
 from .project_skill_copies import PROJECT_SKILL_ROOTS, prepare_skill_copies, copy_project_skills
+from .project_shortcuts import ProjectShortcuts
 
 STATES = {"candidate": "待开展", "active": "进行中", "paused": "暂停", "completed": "已完成", "archived": "已归档"}
 MANAGEMENT_FILES = ("README.md", "AGENTS.md", "agent/README.md", "agent/STATUS.md", "agent/TASKS.md",
@@ -275,17 +276,22 @@ class ProjectWorkspace:
         errors = []
         for item in self.registry()["projects"]:
             context.checkpoint()
-            if not item.get("vault_entry") or item.get("link_policy") not in {"junction", "symlink"}:
-                continue
+            has_link = item.get("vault_entry") and item.get("link_policy") in {"junction", "symlink"}
             identity = item["id"]
             project_path = self.path(item["path"])
             try:
+                shortcuts = ProjectShortcuts(self, item)
+                if not has_link and not shortcuts.visible.exists():
+                    continue
                 status_path = self.path(item["path"] + "/agent/STATUS.md")
                 status = self.read(status_path)
                 if lifecycle_state(status) != "archived" or field(status, "project_id") != identity:
                     continue
 
-                entry_before = self._vault_entry_link_state(item, project_path)
+                shortcut_path, _, _ = shortcuts.snapshot()
+                if not has_link and shortcut_path != shortcuts.visible:
+                    continue
+                entry_before = self._vault_entry_link_state(item, project_path) if has_link else False
                 index_outputs = self.lifecycle_index_outputs(identity, "archived")
                 context.checkpoint()
                 written_indexes: list[tuple[Path, str, str]] = []
@@ -294,11 +300,19 @@ class ProjectWorkspace:
                         if updated != original:
                             self.write(index_path, updated, original)
                             written_indexes.append((index_path, updated, original))
-                    self._set_vault_entry_link(item, project_path, False)
+                    shortcuts.set_visible(False)
+                    if has_link:
+                        self._set_vault_entry_link(item, project_path, False)
                 except Exception as exc:
                     rollback_errors = []
                     try:
-                        self._set_vault_entry_link(item, project_path, entry_before)
+                        if shortcut_path == shortcuts.visible:
+                            shortcuts.set_visible(True)
+                    except (OSError, UserError) as rollback_exc:
+                        rollback_errors.append("Obsidian 文件快捷方式回退失败：" + str(rollback_exc))
+                    try:
+                        if has_link:
+                            self._set_vault_entry_link(item, project_path, entry_before)
                     except (OSError, UserError) as rollback_exc:
                         rollback_errors.append("Obsidian 入口回退失败：" + str(rollback_exc))
                     for index_path, updated, original in reversed(written_indexes):
@@ -309,7 +323,7 @@ class ProjectWorkspace:
                     if rollback_errors:
                         raise UserError("归档入口同步失败，自动回退需要检查：\n" + "\n".join(rollback_errors)) from exc
                     raise
-                hidden += int(entry_before)
+                hidden += int(entry_before or shortcut_path == shortcuts.visible)
             except Cancelled:
                 raise
             except (OSError, UserError) as exc:
@@ -317,7 +331,7 @@ class ProjectWorkspace:
         return {"hidden_count": hidden, "errors": errors}
 
     def set_archived(self, identity: str, archived: bool, context: TaskContext) -> dict:
-        """Archive a project and hide only its validated Obsidian directory link."""
+        """Switch lifecycle, indexes, and the validated Obsidian entries together."""
         with self.lock("ArchiveStatus" if archived else "ResumeStatus"):
             item = self.project(identity)
             project_path = self.path(item["path"])
@@ -352,6 +366,8 @@ class ProjectWorkspace:
                 after = replace_frontmatter_value(before, "archived_from", None)
                 after = replace_state(after, prior)
             entry_before = self._vault_entry_link_state(item, project_path)
+            shortcuts = ProjectShortcuts(self, item)
+            shortcut_path, _, _ = shortcuts.snapshot()
             index_outputs = self.lifecycle_index_outputs(identity, "archived" if archived else prior)
             context.checkpoint()
             status_written = False
@@ -362,6 +378,7 @@ class ProjectWorkspace:
                 for index_path, updated, original in index_outputs:
                     self.write(index_path, updated, original)
                     written_indexes.append((index_path, updated, original))
+                shortcuts.set_visible(not archived)
                 self._set_vault_entry_link(item, project_path, not archived)
             except Exception as exc:
                 rollback_errors = []
@@ -369,6 +386,11 @@ class ProjectWorkspace:
                     self._set_vault_entry_link(item, project_path, entry_before)
                 except (OSError, UserError) as rollback_exc:
                     rollback_errors.append("Obsidian 入口回退失败：" + str(rollback_exc))
+                if shortcut_path is not None:
+                    try:
+                        shortcuts.set_visible(shortcut_path == shortcuts.visible)
+                    except (OSError, UserError) as rollback_exc:
+                        rollback_errors.append("Obsidian 文件快捷方式回退失败：" + str(rollback_exc))
                 for index_path, updated, original in reversed(written_indexes):
                     try:
                         self.write(index_path, original, updated)
@@ -386,7 +408,7 @@ class ProjectWorkspace:
                 raise UserError("状态切换失败，项目状态与索引已尝试恢复：" + str(exc)) from exc
         return {"project_id": identity, "state": "archived" if archived else prior,
                 "path": str(project_path), "moved": False,
-                "vault_entry_hidden": bool(archived and item.get("vault_entry"))}
+                "vault_entry_hidden": bool(archived and (item.get("vault_entry") or shortcut_path))}
 
     def delete_project(self, identity: str, confirmation: str, context: TaskContext) -> dict:
         """Permanently delete one archived project after its exact name is confirmed."""
@@ -433,6 +455,8 @@ class ProjectWorkspace:
                     # Archived projects intentionally have no Vault link.
                     entry_path = None
 
+            shortcuts = ProjectShortcuts(self, item)
+            shortcut_path, shortcut_text, _ = shortcuts.snapshot()
             walk_errors: list[OSError] = []
             for current, subdirs, files in os.walk(directory, topdown=True, followlinks=False,
                                                    onerror=walk_errors.append):
@@ -524,6 +548,15 @@ class ProjectWorkspace:
                 except OSError as exc:
                     raise UserError("项目目录已删除并从登记移除，但 Obsidian 入口未能清理；请手动检查：\n"
                                     + str(staged_entry)) from exc
+            if shortcut_path is not None:
+                try:
+                    checked_path, current_text, _ = shortcuts.snapshot()
+                    if checked_path != shortcut_path or current_text != shortcut_text:
+                        raise UserError("快捷方式内容已变化。")
+                    shortcut_path.unlink()
+                except (OSError, UserError) as exc:
+                    raise UserError("项目已删除，Obsidian 文件快捷方式需要手动检查：\n"
+                                    + str(shortcut_path)) from exc
 
         context.log("已删除已归档项目目录和登记入口；永久保留已发项目编号。")
         return {"project_id": identity, "name": item["name"], "deleted": True,
@@ -1190,7 +1223,8 @@ class ProjectWorkspace:
                     raise UserError("项目或入口目标已存在。")
             target = self.path(relative)
             initialization_rules, extra_files = initialization_files(
-                selection, target, {"NAME": name, "ID": identity, "GOAL": goal, "DATE": today()})
+                selection, target, {"NAME": name, "ID": identity, "GOAL": goal, "DATE": today()},
+                layout=layout)
             data["issued_ids"].append(identity)
             self.save_registry(data, observed)  # Reserve forever, even if following creation fails.
             observed = self.read(self.registry_path)

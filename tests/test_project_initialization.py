@@ -203,9 +203,12 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual(config["project_type"], "Python")
         self.assertEqual(config["technology_stack"], "Python 3.12, PySide6")
         self.assertIn("Python 3.12, PySide6", context)
-        self.assertTrue((project / "src").is_dir())
-        self.assertTrue((project / "tests").is_dir())
-        self.assertTrue((project / "scripts").is_dir())
+        self.assertTrue((project / "code/src").is_dir())
+        self.assertTrue((project / "code/tests").is_dir())
+        self.assertTrue((project / "code/scripts").is_dir())
+        self.assertFalse((project / "src").exists())
+        self.assertIn("code/.venv", (project / "agent/PROMPTS.md").read_text(encoding="utf-8"))
+        self.assertIn("code/.venv", (project / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertTrue((project / "笔记").is_dir())
         self.assertTrue((project / "任务/项目任务.md").is_file())
         self.assertFalse((project / "数据").exists())
@@ -213,7 +216,7 @@ class InitializationTests(unittest.TestCase):
 
     def test_project_type_profiles_and_vault_scope_are_explicit(self):
         cases = {
-            "数据分析": ["数据/原始", "数据/处理", "notebooks", "src", "报告"],
+            "数据分析": ["数据/原始", "数据/处理", "code/notebooks", "code/src", "报告"],
             "研究/报告": ["研究", "报告", "参考资料"],
             "内容/设计": ["素材", "输出"],
             "通用项目": [],
@@ -231,10 +234,24 @@ class InitializationTests(unittest.TestCase):
         selection = validate_selection({"project_type": "Python", "vault_subdirs": ["agent", "任务"]})
         validated_again = validate_selection(selection)
         self.assertEqual(validated_again["project_profile"], "code")
-        self.assertEqual(validated_again["project_directories"], ["src", "tests", "scripts"])
+        self.assertEqual(validated_again["project_directories"], ["code/src", "code/tests", "code/scripts"])
         result = self.workspace.create("规范化配置项目", "向服务传递向导配置", False, self.context,
                                        "normalized", selection)
-        self.assertTrue((Path(result["directory"]) / "src").is_dir())
+        self.assertTrue((Path(result["directory"]) / "code/src").is_dir())
+
+    def test_code_template_files_follow_the_code_directory(self):
+        template = dict(BUILTIN_TEMPLATES[0], files={
+            "src/main.py": "print('hello')", "requirements.txt": "example",
+            ".gitignore": ".venv/", "文档/说明.md": "说明",
+        })
+        result = self.workspace.create("代码模板", "检查代码与文档位置", False, self.context,
+                                       initialization={"project_type": "Python", "template": template})
+        directory = Path(result["directory"])
+        self.assertEqual((directory / "code/src/main.py").read_text(encoding="utf-8"), "print('hello')")
+        self.assertTrue((directory / "code/requirements.txt").is_file())
+        self.assertTrue((directory / "code/.gitignore").is_file())
+        self.assertTrue((directory / "文档/说明.md").is_file())
+        self.assertFalse((directory / "requirements.txt").exists())
 
     def test_invalid_template_paths_are_rejected_before_number_reservation(self):
         bad_paths = ["../outside.md", "/absolute.md", "C:/outside.md", "agent/STATUS.md",

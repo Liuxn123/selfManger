@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget, QL
 from ..domain import Resource, UserError
 from ..action_center import ActionCenter, is_personal_action
 from ..project_workspaces import ProjectWorkspace, STATES, today
-from ..project_prompts import project_prompt
-from ..obsidian import project_uri
+from ..project_initialization import PROJECT_TYPE_PROFILES, template_file_destinations
+from ..project_prompts import CODE_DIRECTORY, project_prompt
+from ..obsidian import project_file_shortcuts, project_uri, save_project_file_shortcuts
 from ..project_details import ProjectDetailReader
 from ..project_read_models import (LEGACY_MILESTONE_STATES, MILESTONE_STATES, dated_handoff_entries,
                                    milestone_rows, milestone_snapshot, milestone_tables)
@@ -149,32 +150,38 @@ class ProjectDialog(QDialog):
     def __init__(self, parent, legacy=None):
         super().__init__(parent)
         self.setWindowTitle("新建项目")
-        self.resize(820, 680)
+        self.resize(720, 490)
         layout = QVBoxLayout(self)
-        note = QLabel("填写项目目标，其余按需调整。")
-        note.setWordWrap(True)
-        layout.addWidget(note)
         form = QFormLayout()
+        form.setVerticalSpacing(9)
         self.name = QLineEdit()
         self.name.setPlaceholderText("例如：个人工作台")
         self.folder_name = QLineEdit()
         self.folder_name.setPlaceholderText("例如：personal-workbench")
-        self.translate_button = QPushButton("翻译为英文")
+        self.translate_button = QPushButton("生成英文名")
         self.translate_button.setToolTip("点击后会将项目名称发送至 Google 翻译；也可以直接手动填写英文名。")
         english_row = QHBoxLayout()
         english_row.addWidget(self.folder_name, 1)
         english_row.addWidget(self.translate_button)
-        self.folder_hint = QLabel("将自动整理为仅含 a-z、0-9 和连字符的目录名。翻译仅在点击时进行。")
+        self.folder_hint = QLabel()
         self.folder_hint.setWordWrap(True)
+        self.folder_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.folder_hint.setObjectName("TodayMuted")
+        self.generated_slug = ""
         self.translation_worker = None
         self.goal = QTextEdit()
         self.goal.setPlaceholderText("这个项目希望完成什么？")
         self.entry = QCheckBox("在 Obsidian 接入笔记、文档和项目任务")
         self.entry.setChecked(True)
         self.entry.setToolTip("仅接入笔记、文档和 agent 管理文档；源码、依赖、数据和构建产物保留在项目目录。")
+        self.code_hint = QLabel(f"源码、依赖与运行环境统一放在 {CODE_DIRECTORY}/ 子目录。")
+        self.code_hint.setObjectName("TodayMuted")
+        self.code_hint.setWordWrap(True)
         if legacy:
             self.setWindowTitle("从旧归档继续 · 新建编号项目")
-            note.setText("原归档保留原位。为接下来的工作分配新编号，创建状态、任务和日志，并引用原资料；不会搬动或复制业务文件。")
+            note = QLabel("新项目使用独立编号，原归档资料保留原位。")
+            note.setWordWrap(True)
+            layout.addWidget(note)
             self.name.setText(legacy["name"] + "-接续")
             self.folder_name.setText(re.sub(r"[^a-z0-9]+", "-", legacy["name"].lower()).strip("-") + "-continuation")
             self.goal.setPlainText("接续旧项目 " + legacy["name"] + "（" + legacy["id"] + "）。\n原归档资料：" + legacy["directory"] + "\n下一步：核对原项目状态、业务代码位置和本次目标。")
@@ -186,7 +193,8 @@ class ProjectDialog(QDialog):
         basic_page = QWidget()
         basic_layout = QVBoxLayout(basic_page)
         basic_layout.addLayout(form)
-        self.goal.setMaximumHeight(160)
+        self.goal.setAcceptRichText(False)
+        self.goal.setMaximumHeight(116)
         basic_layout.addStretch()
         application_window = parent.window
         if callable(application_window):
@@ -194,6 +202,7 @@ class ProjectDialog(QDialog):
         self.initialization_panel = ProjectInitializationPanel(
             self, application_window, self.initialization_preview_context)
         form.insertRow(3, "项目类型", self.initialization_panel.project_type)
+        form.insertRow(4, "", self.code_hint)
         self.initialization_panel.insertTab(0, basic_page, "项目信息")
         for i in range(self.initialization_panel.count()):
             self.initialization_panel.setTabText(i, f"{i + 1}. " + self.initialization_panel.tabText(i))
@@ -219,15 +228,37 @@ class ProjectDialog(QDialog):
         cancel_button.clicked.connect(self.reject)
         footer.addWidget(cancel_button)
         self.translate_button.clicked.connect(self.translate_name)
+        self.name.textChanged.connect(self.suggest_directory_name)
+        self.folder_name.textChanged.connect(self.update_basic_hints)
+        self.initialization_panel.project_type.currentIndexChanged.connect(self.update_basic_hints)
         self.initialization_panel.currentChanged.connect(self.update_step)
         layout.addLayout(footer)
+        self.update_basic_hints()
         self.update_step()
+
+    @staticmethod
+    def folder_slug(value: str) -> str:
+        return re.sub(r"[^a-zA-Z0-9]+", "-", value).strip("-").lower()
+
+    def suggest_directory_name(self, name: str):
+        if self.folder_name.text() in ("", self.generated_slug):
+            self.generated_slug = self.folder_slug(name)[:60].rstrip("-") if name.isascii() else ""
+            self.folder_name.setText(self.generated_slug)
+        self.update_basic_hints()
+
+    def update_basic_hints(self, *_):
+        slug = self.folder_slug(self.folder_name.text())
+        self.folder_hint.setText(f"保存到 projects/P-{today()[:4]}-编号-{slug}/" if slug else
+                                 "可手动填写英文目录名，或点击生成英文名。")
+        profile = PROJECT_TYPE_PROFILES.get(self.initialization_panel.project_type.currentText())
+        self.code_hint.setVisible(profile in {"code", "data"})
 
     def update_step(self, *_):
         index = self.initialization_panel.currentIndex()
         last = index == self.initialization_panel.count() - 1
         basic = index == 0
-        self.step_label.setText("" if basic else f"高级配置 {index} / 3")
+        self.initialization_panel.tabBar().setVisible(not basic)
+        self.step_label.setText("" if basic else f"高级配置 {index} / {self.initialization_panel.count() - 1}")
         self.back_button.setVisible(not basic)
         self.next_button.setVisible(not last)
         self.next_button.setText("高级配置 →" if basic else "下一步")
@@ -236,7 +267,7 @@ class ProjectDialog(QDialog):
         self.next_button.style().polish(self.next_button)
         self.next_button.setDefault(not basic and not last)
         self.create_button.setVisible(basic or last)
-        self.create_button.setText("创建项目（使用默认规范）" if basic else "创建项目")
+        self.create_button.setToolTip("使用所选项目类型和默认开发规范。" if basic else "")
         self.create_button.setDefault(basic or last)
 
     def next_step(self):
@@ -247,7 +278,7 @@ class ProjectDialog(QDialog):
         except UserError as exc:
             QMessageBox.warning(self, "请检查所选内容", str(exc))
             return
-        self.initialization_panel.setCurrentIndex(min(self.initialization_panel.currentIndex() + 1, 3))
+        self.initialization_panel.setCurrentIndex(self.initialization_panel.currentIndex() + 1)
 
     @staticmethod
     def _translate_name(cancel, name):
@@ -275,25 +306,27 @@ class ProjectDialog(QDialog):
         self.translate_button.setText("翻译中…")
         worker = ReadWorker(lambda cancel: self._translate_name(cancel, name))
         self.translation_worker = worker
+        self.translation_inputs = (name, self.folder_name.text())
         worker.signals.finished.connect(self._translation_finished)
-        self.parent().window.pool.start(worker)
+        self.initialization_panel.window.pool.start(worker)
 
     def _translation_finished(self, translated):
         self.translate_button.setEnabled(True)
-        self.translate_button.setText("翻译为英文")
+        self.translate_button.setText("生成英文名")
         self.translation_worker = None
+        if self.translation_inputs != (self.name.text().strip(), self.folder_name.text()):
+            return
         if not translated:
             QMessageBox.warning(self, "翻译未完成", "在线翻译暂时不可用。你可以手动填写英文目录名后继续。")
             return
-        slug = re.sub(r"[^a-zA-Z0-9]+", "-", translated).strip("-").lower()[:60].strip("-")
-        self.folder_name.setText(slug)
-        self.folder_hint.setText("翻译建议：" + translated + "。保存时会规范化为安全目录名：" + slug)
+        self.generated_slug = self.folder_slug(translated)[:60].rstrip("-")
+        self.folder_name.setText(self.generated_slug)
 
     def validate_basics(self):
         if not self.name.text().strip() or not self.folder_name.text().strip() or not self.goal.toPlainText().strip():
             QMessageBox.information(self, "补充项目信息", "请填写项目名称、英文目录名和项目目标。")
             return False
-        slug = re.sub(r"[^a-zA-Z0-9]+", "-", self.folder_name.text()).strip("-").lower()
+        slug = self.folder_slug(self.folder_name.text())
         if not slug or len(slug) > 60:
             QMessageBox.information(self, "英文目录名无效", "目录名需为 1–60 个英文或数字字符；空格和标点会转换为连字符。")
             return False
@@ -310,6 +343,7 @@ class ProjectDialog(QDialog):
             return
         try:
             self.initialization_selection = self.initialization_panel.selection(defaults=index == 0)
+            template_file_destinations(self.initialization_selection, self.initialization_panel.project_layout)
         except UserError as exc:
             QMessageBox.warning(self, "初始化选项需要检查", str(exc))
             return
@@ -319,11 +353,76 @@ class ProjectDialog(QDialog):
         project_root = self.initialization_panel.window.service.project_workspace_root()
         if project_root is None:
             raise UserError("请先选择项目工作区，再预览创建内容。")
-        folder = self.folder_name.text().strip() or "project-folder"
+        folder = self.folder_slug(self.folder_name.text()) or "project-folder"
         identity = "P-" + today()[:4] + "-待分配"
         return Path(project_root) / "projects" / (identity + "-" + folder), {
             "NAME": self.name.text().strip() or "项目名称", "GOAL": self.goal.toPlainText().strip() or "待补充",
-            "ID": identity, "DATE": today()}
+            "ID": identity, "DATE": today(), "VAULT_ENABLED": self.entry.isChecked()}
+
+
+class ProjectShortcutsDialog(QDialog):
+    def __init__(self, parent, report: dict):
+        super().__init__(parent)
+        self.setWindowTitle("Obsidian 文件快捷方式")
+        self.resize(560, 380)
+        self.directory = Path(report["directory"])
+        layout = QVBoxLayout(self)
+        hint = QLabel("在 Obsidian 的「03-项目 / 文件快捷方式」集中打开选中的项目原文件。")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        actions = QHBoxLayout()
+        add = QPushButton("选择文件…")
+        add.clicked.connect(self.add_files)
+        actions.addWidget(add)
+        self.remove_button = QPushButton("移除所选快捷方式")
+        self.remove_button.clicked.connect(self.remove_files)
+        actions.addWidget(self.remove_button)
+        actions.addStretch()
+        if report["uri"]:
+            open_button = QPushButton("在 Obsidian 中查看")
+            open_button.clicked.connect(lambda: parent.launch_obsidian(report))
+            actions.addWidget(open_button)
+        layout.addLayout(actions)
+        self.listing = QListWidget()
+        self.listing.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        layout.addWidget(self.listing, 1)
+        self.listing.addItems(report["files"])
+        self.empty_hint = QLabel("尚未添加文件快捷方式。")
+        layout.addWidget(self.empty_hint)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        save = self.buttons.button(QDialogButtonBox.StandardButton.Save)
+        save.setText("保存")
+        save.setProperty("primary", True)
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self.original_files = set(report["files"])
+        self.listing.itemSelectionChanged.connect(self.update_actions)
+        self.update_actions()
+
+    def files(self) -> list[str]:
+        return [self.listing.item(index).text() for index in range(self.listing.count())]
+
+    def update_actions(self):
+        self.empty_hint.setVisible(not self.listing.count())
+        self.remove_button.setEnabled(bool(self.listing.selectedItems()))
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(set(self.files()) != self.original_files)
+
+    def add_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "选择项目文件", str(self.directory))
+        try:
+            selected = {Path(path).relative_to(self.directory).as_posix() for path in paths}
+        except ValueError:
+            QMessageBox.warning(self, "请选择项目文件", "请从当前项目文件夹中选择文件。")
+            return
+        self.listing.addItems(sorted(selected - set(self.files()), key=str.casefold))
+        self.update_actions()
+
+    def remove_files(self):
+        for item in self.listing.selectedItems():
+            self.listing.takeItem(self.listing.row(item))
+        self.update_actions()
 
 
 class ProjectInfoDialog(QDialog):
@@ -556,10 +655,6 @@ class ProjectPage(QWidget):
         self.new_button.setIcon(nav_icon(9, "#ffffff"))
         self.new_button.clicked.connect(self.create_project)
         heading.addWidget(self.new_button)
-        self.obsidian_button = QPushButton("在 Obsidian 中编辑")
-        self.obsidian_button.setToolTip("打开当前标签对应的项目原文；笔记请使用目录入口")
-        self.obsidian_button.clicked.connect(self.open_in_obsidian)
-        self.obsidian_button.hide()
         left.addLayout(heading)
         subtitle = label("管理你的所有项目，跟踪进度，沉淀成果。", "Subtitle")
         subtitle.setWordWrap(True)
@@ -603,11 +698,6 @@ class ProjectPage(QWidget):
 
         self.myself_status = QLabel(self)
         self.myself_status.hide()
-        self.open_project_button = QPushButton("打开项目文件夹")
-        self.open_project_button.clicked.connect(self.open_project)
-        self.archive_button = QPushButton("归档项目")
-        self.archive_button.clicked.connect(self.move_project)
-
         self.list_title = label("项目列表 · 0", "TodaySectionTitle")
         left.addWidget(self.list_title)
         self.table = QTableWidget(0, 3)
@@ -684,23 +774,31 @@ class ProjectPage(QWidget):
         self.project_prompt_button.setProperty("primary", True)
         self.project_prompt_button.setIcon(nav_icon(14, "#ffffff"))
         self.project_prompt_button.clicked.connect(self.show_project_prompt)
+        self.open_project_button = QPushButton("打开项目文件夹", hero)
+        self.open_project_button.clicked.connect(self.open_project)
+        self.obsidian_button = QPushButton("在 Obsidian 中编辑", hero)
+        self.obsidian_button.clicked.connect(self.open_in_obsidian)
+        self.obsidian_shortcuts_button = QPushButton("文件快捷方式", hero)
+        self.obsidian_shortcuts_button.setToolTip("选择或移除 Obsidian 中的项目文件快捷方式")
+        self.obsidian_shortcuts_button.clicked.connect(self.manage_obsidian_shortcuts)
+        self.archive_button = QPushButton("归档项目", hero)
+        self.archive_button.clicked.connect(self.move_project)
+        self.delete_project_button = QPushButton("删除项目", hero)
+        self.delete_project_button.clicked.connect(self.delete_project)
+        obsidian_actions = QWidget(hero)
+        obsidian_row = QHBoxLayout(obsidian_actions)
+        obsidian_row.setContentsMargins(0, 0, 0, 0)
+        obsidian_row.setSpacing(8)
+        obsidian_row.addWidget(self.obsidian_button)
+        obsidian_row.addWidget(self.obsidian_shortcuts_button)
+        for button in (self.open_project_button, self.obsidian_button, self.obsidian_shortcuts_button,
+                       self.archive_button, self.delete_project_button):
+            button.setObjectName("ProjectHeaderLink")
         hero_actions = FlowLayout()
-        self.project_more_button = QToolButton()
-        self.project_more_button.setObjectName("ProjectHeaderLink")
-        self.project_more_button.setText("更多")
-        self.project_more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self.project_more_button)
-        self.archive_project_action = menu.addAction("归档项目", self.move_project)
-        self.delete_project_action = menu.addAction("删除项目", self.delete_project)
-        self.project_more_button.setMenu(menu)
-        for action in (self.project_prompt_button, self.open_project_button, self.obsidian_button,
-                       self.archive_button, self.project_more_button):
-            if action is not self.project_prompt_button:
-                action.setObjectName("ProjectHeaderLink")
+        for action in (self.project_prompt_button, self.open_project_button, obsidian_actions,
+                       self.archive_button, self.delete_project_button):
             hero_actions.addWidget(action)
         hero_layout.addLayout(hero_actions)
-        # Show only after the layout has attached the button to the hero.
-        self.obsidian_button.show()
         self.project_detail_layout.addWidget(hero)
 
     def _build_project_tabs(self):
@@ -1831,9 +1929,10 @@ class ProjectPage(QWidget):
             has_obsidian_document = self.selected_project_file().lower().endswith(".md")
         if item and current_tab is self.task_page and item.get("vault_scope") == "documents":
             has_obsidian_document = has_obsidian_document and "任务" in item.get("vault_subdirs", [])
-        self.obsidian_button.setEnabled(enabled and has_obsidian_document)
+        self.obsidian_button.setEnabled(enabled and not archived and has_obsidian_document)
         self.obsidian_button.setText("在 Obsidian 中编辑")
         self.obsidian_button.setToolTip("打开当前标签对应的项目原文；任务标签打开任务索引")
+        self.obsidian_shortcuts_button.setEnabled(enabled and state_valid and not archived)
         self.task_add_button.setEnabled(enabled and item.get("state") == "active")
         self.quick_task.setEnabled(enabled and item.get("state") == "active")
         self.refresh_project_task_backup_button.setEnabled(enabled and not archived)
@@ -1849,12 +1948,8 @@ class ProjectPage(QWidget):
         self.open_project_button.setEnabled(enabled)
         self.archive_button.setEnabled(enabled and state_valid)
         self.archive_button.setText("重新启用" if archived else "归档项目")
-        self.archive_button.setVisible(archived)
-        self.archive_project_action.setEnabled(enabled and state_valid)
-        self.archive_project_action.setText("重新启用" if archived else "归档项目")
-        self.delete_project_action.setEnabled(enabled and state_valid and archived)
-        self.delete_project_action.setVisible(archived)
-        self.project_more_button.setEnabled(enabled)
+        self.delete_project_button.setEnabled(enabled and state_valid and archived)
+        self.delete_project_button.setVisible(archived)
         self.archive_button.setToolTip(
             "只有有效的项目 STATUS.md 才能归档或重新启用。" +
             ("\n" + str(item.get("error", "请修复项目目录或登记路径后刷新。"))
@@ -2115,6 +2210,30 @@ class ProjectPage(QWidget):
             relative = "agent/STATUS.md"
         self.open_project_document(relative)
 
+    def manage_obsidian_shortcuts(self):
+        item = self.selected()
+        if not item:
+            return
+        workspace = self.workspace()
+        identity = item["id"]
+
+        def loaded(report):
+            current = self.selected()
+            if not current or current["id"] != identity or self.workspace().root != workspace.root:
+                return
+            dialog = ProjectShortcutsDialog(self, report)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            files = dialog.files()
+            self.submit("保存 Obsidian 文件快捷方式",
+                        lambda context: save_project_file_shortcuts(workspace, identity, files, report["original"]),
+                        lambda result: self.message.setText(f"已保存 {result['count']} 个 Obsidian 文件快捷方式。"),
+                        persist_result=False)
+
+        self.submit("读取 Obsidian 文件快捷方式",
+                    lambda context: project_file_shortcuts(workspace, identity),
+                    loaded, persist_result=False, record_history=False)
+
     def edit_milestone(self, milestone=None):
         project = self.selected()
         document = self.milestones_document
@@ -2242,7 +2361,8 @@ class ProjectPage(QWidget):
         workspace = self.workspace()
         resume = item["state"] == "archived"
         action = "重新启用" if resume else "归档"
-        effect = ("重新建立 Obsidian 项目入口" if resume else "从 Obsidian 的 03-项目目录隐藏项目入口")
+        effect = ("恢复 Obsidian 项目入口和文件快捷方式" if resume
+                  else "在 Obsidian 中隐藏项目入口和文件快捷方式")
         message = f"{action}“{item['name']}”吗？\n\n将更新 STATUS.md 并{effect}。真实项目文件夹、编号和登记路径保留。"
         if QMessageBox.question(self, action + "项目", message,
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
