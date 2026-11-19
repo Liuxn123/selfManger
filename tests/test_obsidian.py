@@ -149,6 +149,62 @@ class ObsidianTests(unittest.TestCase):
         self.assertFalse(shortcuts.legacy_visible.exists())
         self.assertTrue(Path(result["links"]["README.md"]["path"]).samefile(source))
 
+    def test_registered_folders_load_and_selected_folder_links_survive_lifecycle(self):
+        project = self.workspace.create("多种快捷方式", "读取现存联接和添加目录", True, self.context)
+        identity = project["project_id"]
+        project_dir = Path(project["directory"])
+        chosen = project_dir / "场景 A" / "资料 [1]"
+        chosen.mkdir(parents=True)
+        note = chosen / "说明.md"
+        note.write_text("先创建", encoding="utf-8")
+
+        report = project_file_shortcuts(self.workspace, identity)
+        self.assertEqual({row["name"] for row in report["existing"]}, {"agent/", "笔记/", "任务/", "文档/"})
+        entry = self.workspace.root / self.workspace.project(identity)["vault_entry"]
+        self.assertTrue(all(Path(row["path"]).parent == entry for row in report["existing"]))
+
+        selection = ["README.md", "场景 A/资料 [1]/", "场景 A/资料 [1]/说明.md"]
+        save_project_file_shortcuts(self.workspace, identity, selection, report["original"])
+        report = project_file_shortcuts(self.workspace, identity)
+        self.assertEqual(set(report["files"]), {"README.md", "场景 A/资料 [1]/"})
+        folder = Path(report["links"]["场景 A/资料 [1]/"]["path"])
+        self.assertTrue(folder.samefile(chosen))
+        (chosen / "后来.md").write_text("实时接入", encoding="utf-8")
+        self.assertTrue((folder / "后来.md").samefile(chosen / "后来.md"))
+
+        self.workspace.set_archived(identity, True, self.context)
+        self.assertFalse(folder.exists())
+        self.workspace.set_archived(identity, False, self.context)
+        self.assertTrue(folder.samefile(chosen))
+        save_project_file_shortcuts(self.workspace, identity, ["README.md"], report["original"])
+        self.assertFalse(folder.exists())
+        self.assertTrue(note.is_file())
+        self.assertTrue((chosen / "后来.md").is_file())
+
+    def test_legacy_whole_project_directory_link_loads_without_scanning_source(self):
+        project = self.workspace.create("整项目联接", "兼容旧入口", False, self.context)
+        identity = project["project_id"]
+        observed = self.workspace.read(self.workspace.registry_path)
+        registry = self.workspace.registry()
+        item, = registry["projects"]
+        entry = "myself/03-项目/" + Path(item["path"]).name
+        item.update(vault_entry=entry, link_policy="junction")
+        self.workspace.save_registry(registry, observed)
+        self.workspace._link(entry, Path(project["directory"]))
+        self.assertEqual(project_file_shortcuts(self.workspace, identity)["existing"],
+                         [{"name": "整个项目目录", "path": str(self.workspace.root / entry)}])
+
+    def test_deleting_archived_project_detaches_its_folder_shortcuts(self):
+        project = self.workspace.create("项目删除", "清理已归档快捷方式", True, self.context)
+        identity = project["project_id"]
+        item = self.workspace.project(identity)
+        shortcuts = ProjectShortcuts(self.workspace, item)
+        save_project_file_shortcuts(self.workspace, identity, ["文档/"], None)
+        self.workspace.set_archived(identity, True, self.context)
+        self.assertTrue(shortcuts.hidden.is_dir())
+        self.assertTrue(self.workspace.delete_project(identity, item["name"], self.context)["deleted"])
+        self.assertFalse(shortcuts.has_entry())
+
     def test_save_repairs_detached_hard_link_and_preserves_independent_version(self):
         project = self.workspace.create("文件更新", "保留独立文件版本", False, self.context)
         identity = project["project_id"]

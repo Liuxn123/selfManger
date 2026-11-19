@@ -143,13 +143,18 @@ class ProjectCompactTests(unittest.TestCase):
         (workspace.root / "myself/.obsidian").mkdir()
         source = workspace.path(workspace.project(identity)["path"] + "/README.md")
         original = source.read_bytes()
+        folder = source.parent / "文件夹验证"
+        folder.mkdir()
+        nested = folder / "说明.md"
+        nested.write_text("原文件", encoding="utf-8")
         self.assertFalse(page.archive_button.isHidden())
         self.assertTrue(page.delete_project_button.isHidden())
 
         def choose(dialog):
             self.assertIsInstance(dialog, ProjectShortcutsDialog)
             dialog.add_files()
-            self.assertEqual(dialog.files(), ["README.md"])
+            dialog.add_folder_button.click()
+            self.assertEqual(set(dialog.files()), {"README.md", "文件夹验证/"})
             dialog.show()
             self.app.processEvents()
             self.assertTrue(dialog.grab().save(str(evidence_root() / "project-file-shortcuts.png")))
@@ -157,13 +162,15 @@ class ProjectCompactTests(unittest.TestCase):
             return dialog.result()
 
         with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(source)], "")), \
+             patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)), \
              patch.object(ProjectShortcutsDialog, "exec", choose):
             page.obsidian_shortcuts_button.click()
             self.settle(window)
-        self.assertEqual(project_file_shortcuts(workspace, identity)["files"], ["README.md"])
+        report = project_file_shortcuts(workspace, identity)
+        self.assertEqual(set(report["files"]), {"README.md", "文件夹验证/"})
 
         def remove(dialog):
-            dialog.listing.setCurrentRow(0)
+            dialog.listing.selectAll()
             dialog.remove_button.click()
             dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
             return dialog.result()
@@ -173,6 +180,7 @@ class ProjectCompactTests(unittest.TestCase):
             self.settle(window)
         self.assertEqual(project_file_shortcuts(workspace, identity)["files"], [])
         self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(nested.read_text(encoding="utf-8"), "原文件")
 
     def test_edit_info_upload_and_open_summary_material(self):
         window, page, workspace, identity = self.seed()

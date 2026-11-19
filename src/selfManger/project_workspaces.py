@@ -1056,7 +1056,12 @@ class ProjectWorkspace:
             raise UserError("Obsidian 入口已经存在，停止创建。")
         if os.name == "nt":
             # Arguments travel as data; no interpolated shell command or cmd deletion.
-            script = "New-Item -ItemType Junction -Path $env:AM_PROJECT_LINK -Target $env:AM_PROJECT_TARGET -ErrorAction Stop | Out-Null"
+            script = (
+                "$parent = [WildcardPattern]::Escape([IO.Path]::GetDirectoryName($env:AM_PROJECT_LINK)); "
+                "$name = [IO.Path]::GetFileName($env:AM_PROJECT_LINK); "
+                "$target = [WildcardPattern]::Escape($env:AM_PROJECT_TARGET); "
+                "New-Item -ItemType Junction -Path $parent -Name $name -Target $target -ErrorAction Stop | Out-Null"
+            )
             result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], env={**os.environ, "AM_PROJECT_LINK": str(path), "AM_PROJECT_TARGET": str(target)}, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
             if result.returncode:
                 raise UserError("未能建立 Obsidian 联接；请检查工作区和入口权限，保留创建现场。")

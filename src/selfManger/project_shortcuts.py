@@ -1,4 +1,4 @@
-"""Expose selected original project files as hard links in the Vault."""
+"""Expose selected project files and directories in the Vault."""
 from __future__ import annotations
 
 import json
@@ -16,11 +16,23 @@ MANIFEST = ".selfmanger-shortcuts.json"
 
 
 def source_relative(value: str) -> str:
+    value = value.removesuffix("/")
     path = Path(value)
     if (not path.parts or path.anchor or ".." in path.parts or "\\" in value
             or path.as_posix() != value or path.parts[0].casefold() == MANIFEST):
-        raise UserError("请选择当前项目目录内的文件。")
+        raise UserError("请选择当前项目目录内的文件或文件夹。")
     return value
+
+
+def shortcut_selection(values: list[str]) -> list[str]:
+    entries = set(values)
+    names = {source_relative(value).casefold() for value in entries}
+    if len(entries) != len(names):
+        raise UserError("所选文件或文件夹的路径重复。")
+    folders = {source_relative(value).casefold() for value in entries if value.endswith("/")}
+    return sorted((value for value in entries if not any(
+        parent.as_posix().casefold() in folders for parent in Path(source_relative(value)).parents
+    )), key=str.casefold)
 
 
 class ProjectShortcuts:
@@ -34,14 +46,33 @@ class ProjectShortcuts:
         self.legacy_visible = workspace.path(f"{folder}/{name}.md")
         self.legacy_hidden = workspace.path(f"{folder}/.{name}.archived")
 
-    def _checked(self, path: Path) -> Path:
-        return self.workspace.path(path.relative_to(self.workspace.root).as_posix())
+    def _checked(self, path: Path, *, allow_link: bool = False) -> Path:
+        return self.workspace.path(path.relative_to(self.workspace.root).as_posix(), allow_link=allow_link)
 
     def _source(self, relative: str) -> Path:
         return self.workspace.path(self.item["path"] + "/" + source_relative(relative))
 
     def _manifest(self, files: list[str]) -> str:
-        return json.dumps({"project": self.item["id"], "files": files}, ensure_ascii=True) + "\n"
+        data = {"project": self.item["id"], "files": [value for value in files if not value.endswith("/")]}
+        folders = [source_relative(value) for value in files if value.endswith("/")]
+        if folders:
+            data["folders"] = folders
+        return json.dumps(data, ensure_ascii=True) + "\n"
+
+    def _folder_alias(self, path: Path, relative: str) -> Path:
+        alias = self._checked(path / relative, allow_link=True)
+        if os.path.lexists(alias):
+            try:
+                target_name = os.readlink(alias)
+            except OSError as exc:
+                raise UserError("文件夹快捷方式路径已被占用：" + str(alias)) from exc
+            if os.name == "nt":
+                target_name = ("\\\\" + target_name[8:] if target_name.startswith("\\\\?\\UNC\\")
+                               else target_name.removeprefix("\\\\?\\"))
+            target = Path(os.path.abspath(alias.parent / target_name))
+            if target != self._source(relative) or (alias.exists() and not alias.is_dir()):
+                raise UserError("文件夹快捷方式指向其他位置：" + str(alias))
+        return alias
 
     def _legacy_text(self, files: list[str], source_uri: str) -> str:
         header = json.dumps({"project": self.item["id"], "source": source_uri, "files": files},
@@ -67,8 +98,8 @@ class ProjectShortcuts:
             if directory.exists() and (not directory.is_dir() or {child.name for child in directory.iterdir()} - expected):
                 raise UserError("快捷方式目录含其他资料或目录已变化，请检查：" + str(directory))
         for relative in files:
-            leaf = self._checked(path / relative)
-            if leaf.exists() and not leaf.is_file():
+            leaf = self._folder_alias(path, relative) if relative.endswith("/") else self._checked(path / relative)
+            if not relative.endswith("/") and leaf.exists() and not leaf.is_file():
                 raise UserError("快捷方式路径已被其他项目占用：" + str(leaf))
 
     def snapshot(self) -> tuple[Path | None, str | None, list[str]]:
@@ -93,9 +124,12 @@ class ProjectShortcuts:
                     raise ValueError
                 data = json.loads(first[len(MARKER):-4])
             files = data["files"]
-            if (not isinstance(files, list)
-                    or any(not isinstance(value, str) or source_relative(value) != value for value in files)
-                    or len({value.casefold() for value in files}) != len(files)):
+            folders = data.get("folders", []) if native else []
+            if (not isinstance(files, list) or not isinstance(folders, list)
+                    or any(not isinstance(value, str) or source_relative(value) != value for value in files + folders)):
+                raise ValueError
+            files = files + [relative + "/" for relative in folders]
+            if len(shortcut_selection(files)) != len(files):
                 raise ValueError
             expected = self._manifest(files) if native else self._legacy_text(files, data["source"])
             if text != expected:
@@ -128,6 +162,11 @@ class ProjectShortcuts:
         attached = {}
         if path in (self.visible, self.hidden):
             for relative in files:
+                if relative.endswith("/"):
+                    alias = self._folder_alias(path, relative)
+                    if alias.is_dir():
+                        attached[relative] = alias
+                    continue
                 alias = self._checked(path / relative)
                 original = self._source(relative)
                 if alias.is_file() and original.is_file() and alias.samefile(original):
@@ -154,8 +193,17 @@ class ProjectShortcuts:
 
     def _discard(self, path: Path, files: list[str]) -> None:
         tree = self._tree(path, files)
-        for relative in [*files, MANIFEST]:
-            self._checked(path / relative).unlink(missing_ok=True)
+        for relative in files:
+            if relative.endswith("/"):
+                alias = self._folder_alias(path, relative)
+                if os.path.lexists(alias):
+                    if os.name == "nt" and not alias.is_symlink():
+                        alias.rmdir()
+                    else:
+                        alias.unlink()
+            else:
+                self._checked(path / relative).unlink(missing_ok=True)
+        self._checked(path / MANIFEST).unlink(missing_ok=True)
         for directory in reversed(tree):
             directory = self._checked(directory)
             if directory.exists():
@@ -171,12 +219,13 @@ class ProjectShortcuts:
         path, before, previous = self.snapshot()
         if before != original or path is not None and not self.is_visible(path):
             raise UserError("Obsidian 文件快捷方式已变化，请重新打开后再保存。")
-        files = sorted({source_relative(value) for value in files}, key=str.casefold)
-        if len(files) > 500 or len({value.casefold() for value in files}) != len(files):
-            raise UserError("请选择最多 500 个路径各不相同的项目文件。")
+        files = shortcut_selection(files)
+        if len(files) > 500:
+            raise UserError("最多选择 500 个文件或文件夹。")
         native = path == self.visible
         attached = self.attached(path, previous) if native else {}
-        detached = native and any((path / value).exists() for value in set(previous) - attached.keys())
+        existing_files = [value for value in previous if not value.endswith("/")]
+        detached = native and any((path / value).exists() and value not in attached for value in existing_files)
         token = uuid4().hex
         stage = self._checked(self.visible.with_name(".shortcut-new-" + token))
         parked = self._checked(self.visible.with_name(".shortcut-previous-" + token))
@@ -186,10 +235,15 @@ class ProjectShortcuts:
                 stage.mkdir(parents=True)
                 for relative in files:
                     source = self._source(relative)
+                    staged_files.append(relative)
+                    alias = self._checked(stage / relative)
+                    if relative.endswith("/"):
+                        if not source.is_dir():
+                            raise UserError("项目文件夹已移动或不存在：" + relative)
+                        self.workspace._link(alias.relative_to(self.workspace.root).as_posix(), source)
+                        continue
                     if not source.is_file():
                         raise UserError("项目文件已移动或不存在：" + relative)
-                    alias = self._checked(stage / relative)
-                    staged_files.append(relative)
                     alias.parent.mkdir(parents=True, exist_ok=True)
                     try:
                         alias.hardlink_to(source)
@@ -217,7 +271,7 @@ class ProjectShortcuts:
                 detached = detached or any(
                     (parked / value).exists() and not (
                         self._source(value).is_file() and (parked / value).samefile(self._source(value)))
-                    for value in previous
+                    for value in existing_files
                 )
                 if not detached:
                     self._discard(parked, previous)

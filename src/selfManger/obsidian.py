@@ -34,6 +34,30 @@ def shortcut_project(workspace: ProjectWorkspace, identity: str) -> dict:
     return item
 
 
+def existing_project_directory_links(workspace: ProjectWorkspace, item: dict) -> list[dict]:
+    """Read the already-linked Vault directories without traversing their contents."""
+    entry = item.get("vault_entry")
+    if not entry:
+        return []
+    vault_path = workspace.path(entry, allow_link=True)
+    project_root = workspace.path(item["path"])
+    if not vault_path.is_dir():
+        return []
+    if linked(vault_path):
+        return ([{"name": "整个项目目录", "path": str(vault_path)}]
+                if vault_path.resolve() == project_root else [])
+    if item.get("vault_scope") != "documents":
+        return []
+    existing = []
+    for child in sorted(vault_path.iterdir(), key=lambda path: path.name.casefold()):
+        if not linked(child) or not child.is_dir():
+            continue
+        target = child.resolve()
+        if target == project_root or target.is_relative_to(project_root):
+            existing.append({"name": child.name + "/", "path": str(child)})
+    return existing
+
+
 def project_file_shortcuts(workspace: ProjectWorkspace, identity: str) -> dict:
     with workspace.lock("ReadObsidianShortcuts"):
         item = shortcut_project(workspace, identity)
@@ -43,8 +67,9 @@ def project_file_shortcuts(workspace: ProjectWorkspace, identity: str) -> dict:
             shortcuts.save(files, original)
             path, original, files = shortcuts.snapshot()
         paths = shortcuts.attached(path, files) if path is not None else {}
+        existing = existing_project_directory_links(workspace, item)
     return {"directory": str(workspace.path(item["path"])), "name": item["name"],
-            "files": files, "original": original, "path": str(shortcuts.visible),
+            "files": files, "original": original, "path": str(shortcuts.visible), "existing": existing,
             "links": {relative: {"uri": open_uri(alias), "path": str(alias)}
                       for relative, alias in paths.items()}}
 
