@@ -618,16 +618,25 @@ class ActionPage(QWidget):
                     projects = ProjectWorkspace(Path(configured)).read_snapshot().list_projects(context)["projects"]
                 except (OSError, ValueError, KeyError, UserError) as exc:
                     project_error = "项目列表暂不可用：" + str(exc)
+            scope_root = str(Path(configured).expanduser().resolve()) if configured else ""
+            workbench_projects = ({(scope_root, item["id"]) for item in projects if item.get("state") == "active"}
+                                  if scope_root else set())
             action_view = "today" if view == "today" else "all"
-            load_actions = self.service.recurring_actions if view == "recurring" else lambda **filters: self.service.actions(
-                "all" if plan_id or view in {"quick-create", "plans", "project-plans", "review"} else action_view, **filters)
-            rows = load_actions(
-                    day=day, plan_id=plan_id, query=query if view in {"today", "recurring"} else "",
-                    status=status if view not in {"plans", "project-plans"} else "all")
+            if view == "recurring":
+                rows = self.service.recurring_actions(
+                    day=day, plan_id=plan_id, query=query, status=status)
+            else:
+                target_view = "all" if plan_id or view in {"quick-create", "plans", "project-plans", "review"} else action_view
+                rows = self.service.actions(
+                    target_view, day=day, plan_id=plan_id,
+                    query=query if view in {"today", "recurring"} else "",
+                    status=status if view not in {"plans", "project-plans"} else "all",
+                    workbench_projects=workbench_projects if target_view == "today" else None)
             all_rows = self.service.actions("all", day=day) if plan_id or view in {"today", "plans", "project-plans", "quick-create", "recurring"} else []
             (week_start, week_end, _), (month_start, month_end, _) = self.service.review_periods(day)
-            period_rows = self.service.period_actions(min(week_start, month_start), max(week_end, month_end)) if view == "review" else []
-            scope_root = str(Path(configured).expanduser().resolve()) if configured else ""
+            period_rows = self.service.period_actions(
+                min(week_start, month_start), max(week_end, month_end),
+                workbench_projects=workbench_projects) if view == "review" else []
             project_records = self.service.project_schedule(scope_root,
                 {item["id"] for item in projects if item.get("state") == "active"}, day=day) if view == "project-plans" else []
             return {"plans": self.service.plans(), "rows": rows, "all_rows": all_rows, "projects": projects,
@@ -635,7 +644,8 @@ class ActionPage(QWidget):
                     "period_rows": period_rows,
                     "templates": self.service.templates(), "rules": self.service.rules(),
                     "reviews": self.service.reviews(),
-                    "today_count": len(self.service.actions("today", day=day, status="open")), "project_error": project_error,
+                    "today_count": len(self.service.actions("today", day=day, status="open", workbench_projects=workbench_projects)),
+                    "project_error": project_error,
                     "document_errors": document_report["errors"],
                     "document_migrated": document_report["updated"]}
         def loaded(report):
@@ -1133,7 +1143,19 @@ class ActionPage(QWidget):
         if done == row["done"]:
             return
         self.list.setEnabled(False)
-        identity = self.window.submit(None, "更新行动完成状态", lambda context: self.service.complete(row["id"], done, row["occurrence_day"]),
+        def toggle(context):
+            from ..action_center import is_personal_action
+            task = self.window.service.planned_task(row["id"])
+            if not task or is_personal_action(task):
+                return self.service.complete(row["id"], done, row["occurrence_day"])
+            project_root, project_id = task.get("project_root"), task.get("project_id")
+            if project_root and project_id:
+                workspace = ProjectWorkspace(Path(project_root))
+                workspace.require_active_project(project_id)
+                self.service.set_project_task_status(row["id"], "done" if done else "planned", expected=task)
+                return self.service.sync_project_task_backup(workspace, project_id, context)
+            return self.service.set_project_task_status(row["id"], "done" if done else "planned", expected=task)
+        identity = self.window.submit(None, "更新行动完成状态", toggle,
                                       lambda _result: self.notify_saved(), persist_result=False)
         self.release_after(identity, lambda: (self.list.setEnabled(True), self.refresh()))
 
@@ -1152,6 +1174,10 @@ class ActionPage(QWidget):
             return
         stored = self.window.service.planned_task(record["id"])
         if stored:
+            from ..action_center import is_personal_action
+            if not is_personal_action(stored):
+                self.window.project_page.open_project_task_dialog(stored)
+                return
             self.open_editor(record=stored)
         else:
             self.refresh()

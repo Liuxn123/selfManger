@@ -82,7 +82,29 @@ class ActionCenter:
                 # Free the unique period key so a deleted review can be written again.
                 db.execute("UPDATE personal_reviews SET period_key=? WHERE id=?", ("deleted:" + identity, identity))
             db.execute("DELETE FROM personal_markdown_documents WHERE entity_type=? AND entity_id=?", (entity_type, identity))
+        if entity_type == "plan" and linked:
+            self._sync_affected_project_backups(linked)
         return {"deleted": identity, "entity_type": entity_type, "warning": ""}
+
+    def _sync_affected_project_backups(self, tasks: list[dict]) -> None:
+        from .project_workspaces import ProjectWorkspace
+        seen = set()
+        for task in tasks:
+            if is_personal_action(task):
+                continue
+            project_id, project_root = task.get("project_id"), task.get("project_root")
+            if not project_id or not project_root:
+                continue
+            key = (project_root, project_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                workspace = ProjectWorkspace(Path(project_root))
+                if workspace.registry_path.is_file():
+                    self.sync_project_task_backup(workspace, project_id)
+            except (OSError, UserError, ValueError, RuntimeError):
+                continue
 
     @atomic_action
     def delete_project_task(self, identity: str, *, expected: dict) -> dict:
@@ -202,6 +224,18 @@ class ActionCenter:
         if current["status"] == "done" or current["id"] in self.rules():
             raise UserError("只有未完成的非周期任务可以安排到今天。")
         values = {**current, "due_date": date.today().isoformat(), "_expected": current}
+        if is_personal_action(current):
+            return self.save_action(values, current["id"])
+        return self.save_project_task(values, current["id"], expected=current)
+
+    @atomic_action
+    def unschedule_project_task(self, expected: dict) -> dict:
+        current = self.store.planned_task(expected["id"])
+        if not current or any(current[key] != expected.get(key) for key in current):
+            raise UserError("任务已被其他操作修改，请刷新后再调整。")
+        if current["id"] in self.rules():
+            raise UserError("周期任务请在编辑窗口调整规则。")
+        values = {**current, "due_date": None, "_expected": current}
         if is_personal_action(current):
             return self.save_action(values, current["id"])
         return self.save_project_task(values, current["id"], expected=current)
@@ -500,6 +534,25 @@ class ActionCenter:
             ).fetchone()[0]
         return tasks, plans
 
+    @atomic_action
+    def unlink_project_records(self, project_id: str, project_root: str) -> dict:
+        """Clear stale project links from tasks and plans after project deletion."""
+        timestamp = now()
+        with self.store.atomic() as db:
+            tasks = db.execute(
+                "UPDATE planned_tasks SET project_id=NULL, project_root=NULL, updated_at=? "
+                "WHERE project_id=? AND (project_root=? OR project_root IS NULL OR project_root='') "
+                "AND NOT EXISTS (SELECT 1 FROM planning_deletions WHERE entity_type='action' AND entity_id=planned_tasks.id)",
+                (timestamp, project_id, project_root),
+            ).rowcount
+            plans = db.execute(
+                "UPDATE personal_plans SET project_id=NULL, project_root=NULL, updated_at=? "
+                "WHERE project_id=? AND (project_root=? OR project_root IS NULL OR project_root='') "
+                "AND NOT EXISTS (SELECT 1 FROM planning_deletions WHERE entity_type='plan' AND entity_id=personal_plans.id)",
+                (timestamp, project_id, project_root),
+            ).rowcount
+        return {"tasks": tasks, "plans": plans}
+
     @staticmethod
     def _action_sort_key(item):
         return (item["done"], item["occurrence_day"] or "9999",
@@ -511,7 +564,7 @@ class ActionCenter:
                 "repeat": rule["frequency"] if rule else "", "plan_title": plan["title"] if plan else "",
                 "overdue": bool(target and target < day.isoformat() and not done and not rule)}
 
-    def period_actions(self, start: date, end: date) -> list[dict]:
+    def period_actions(self, start: date, end: date, *, workbench_projects=None) -> list[dict]:
         """Expand each scheduled occurrence in the period, including past check-ins."""
         if start > end or (end - start).days > 366:
             raise UserError("请选择一年以内的复盘区间。")
@@ -526,7 +579,9 @@ class ActionCenter:
         occurrence_days_by_rule = {}
         for task in self.store.planned_tasks():
             if not is_personal_action(task):
-                continue
+                if (not workbench_projects or not task["due_date"]
+                        or (task["project_root"], task["project_id"]) not in workbench_projects):
+                    continue
             rule = rules.get(task["id"])
             plan = plans.get(task["goal_id"])
             if not rule:

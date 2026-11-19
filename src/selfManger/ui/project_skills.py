@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                               QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout)
 
 from ..agent_skills import discover_local_skills
@@ -27,7 +27,11 @@ class ProjectSkillsDialog(QDialog):
         self.remove_button = QPushButton("移除所选副本")
         self.remove_button.clicked.connect(self.remove_skill)
         installed_tools.addWidget(self.remove_button)
-        self.available, source_tools = self._column(columns, "本机 Skills")
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索本机 Skills…")
+        self.search.textChanged.connect(self.filter_available)
+        self.available, source_tools = self._column(columns, "本机 Skills", header_widget=self.search)
+        self.manual_sources = []
         choose = QPushButton("选择目录…")
         choose.clicked.connect(self.choose_skill)
         source_tools.addWidget(choose)
@@ -55,15 +59,23 @@ class ProjectSkillsDialog(QDialog):
                     self.show_installed)
         self.scan()
 
-    def _column(self, columns, title):
+    def _column(self, columns, title, *, header_widget=None):
         column = QVBoxLayout()
         columns.addLayout(column, 1)
         column.addWidget(QLabel(title))
+        if header_widget is not None:
+            column.addWidget(header_widget)
         listing = QListWidget()
         column.addWidget(listing, 1)
         tools = QHBoxLayout()
         column.addLayout(tools)
         return listing, tools
+
+    def filter_available(self, *_):
+        query = self.search.text().strip().casefold()
+        for i in range(self.available.count()):
+            item = self.available.item(i)
+            item.setHidden(bool(query and query not in (item.text() + " " + item.toolTip()).casefold()))
 
     def update_buttons(self, *_):
         self.add_button.setEnabled(not self.pending and self.available.currentItem() is not None)
@@ -110,8 +122,10 @@ class ProjectSkillsDialog(QDialog):
         if report is None:
             self.feedback.setText("无法扫描本机 Skills，可以手动选择目录。")
             return
-        for entry in report["items"]:
+        self.available.clear()
+        for entry in [*report["items"], *self.manual_sources]:
             self.add_source(entry)
+        self.filter_available()
         self.feedback.setText("；".join(report["errors"]) or
                               f"发现 {len(report['items'])} 个本机 Skill。可选择目录添加其他来源。")
 
@@ -126,13 +140,21 @@ class ProjectSkillsDialog(QDialog):
         item.setToolTip(entry["path"])
         item.setData(Qt.ItemDataRole.UserRole, entry)
         self.available.addItem(item)
+        query = self.search.text().strip().casefold()
+        item.setHidden(bool(query and query not in (item.text() + " " + item.toolTip()).casefold()))
         if select:
             self.available.setCurrentItem(item)
 
     def choose_skill(self):
         path = QFileDialog.getExistingDirectory(self, "选择包含 SKILL.md 的目录")
         if path:
-            self.add_source({"name": Path(path).name, "path": path, "agent": "手动指定"}, select=True)
+            if not (Path(path) / "SKILL.md").is_file():
+                QMessageBox.information(self, "Skill 不可用", "请选择包含 SKILL.md 的已有 Skill 目录。")
+                return
+            entry = {"name": Path(path).name, "path": path, "agent": "手动指定"}
+            if not any(existing["path"] == path for existing in self.manual_sources):
+                self.manual_sources.append(entry)
+            self.add_source(entry, select=True)
 
     def add_skill(self):
         selected = self.available.currentItem()

@@ -23,7 +23,7 @@ from ..domain import Resource, UserError
 from ..action_center import ActionCenter, is_personal_action
 from ..project_workspaces import ProjectWorkspace, STATES, today
 from ..project_initialization import PROJECT_TYPE_PROFILES, template_file_destinations
-from ..project_prompts import CODE_DIRECTORY, project_prompt
+from ..project_prompts import ACCEPTANCE_SHORTCUT, CODE_DIRECTORY, REVIEW_SHORTCUT, project_prompt
 from ..obsidian import project_file_shortcuts, project_uri, save_project_file_shortcuts
 from ..project_shortcuts import shortcut_selection
 from ..project_details import ProjectDetailReader
@@ -104,6 +104,14 @@ class ProjectPromptDialog(QDialog):
         hint = QLabel("复制接手提示词即可继续。需求留空时按 TASKS 顺序推进；新项目先核对规划并请你确认。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
+        shortcuts_row = QHBoxLayout()
+        shortcuts_row.addWidget(QLabel("快捷指令"))
+        for caption, template in (("项目盘点与重规划", REVIEW_SHORTCUT), ("阶段验收", ACCEPTANCE_SHORTCUT)):
+            btn = QPushButton(caption)
+            btn.clicked.connect(lambda _checked=False, text=template: self.apply_shortcut(text))
+            shortcuts_row.addWidget(btn)
+        shortcuts_row.addStretch()
+        layout.addLayout(shortcuts_row)
         self.request = QTextEdit()
         self.request.setAcceptRichText(False)
         self.request.setPlaceholderText("填写本轮需求（可选）")
@@ -141,6 +149,10 @@ class ProjectPromptDialog(QDialog):
             self.item["name"], self.item["id"], self.item["directory"], self.request.toPlainText(),
             [path for path, control in self.references.items() if control.isChecked()]))
         self.copy_button.setText("复制提示词")
+
+    def apply_shortcut(self, text: str):
+        self.request.setPlainText(text.strip())
+        self.request.setFocus()
 
     def copy_prompt(self):
         QApplication.clipboard().setText(self.preview.toPlainText())
@@ -408,11 +420,17 @@ class ProjectShortcutsDialog(QDialog):
         self.listing.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         layout.addWidget(self.listing, 1)
         self.listing.addItems(report["files"])
+        for index in range(self.listing.count()):
+            row = self.listing.item(index)
+            if row.text() in self.needs_repair:
+                row.setToolTip("联接已断开（原文件可能已被外部编辑器替换），点击“保存”可重新联接。")
         self.listing.itemDoubleClicked.connect(lambda _: self.open_selected())
         self.empty_hint = QLabel("尚未添加自选快捷方式。")
         layout.addWidget(self.empty_hint)
         if self.needs_repair:
-            warning = QLabel("部分联接已断开。保存可重新联接现有原文件，并保留独立版本。")
+            warning = QLabel(
+                f"有 {len(self.needs_repair)} 项联接已断开（如原文件被外部编辑器替换）。"
+                "点击“保存”可重新联接现有原文件，并保留独立版本。")
             warning.setWordWrap(True)
             layout.addWidget(warning)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -538,6 +556,10 @@ class ProjectInfoDialog(QDialog):
         form.addRow("项目封面", cover_row)
         layout.addLayout(form, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
+        save_button.setText("保存")
+        save_button.setProperty("primary", True)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(self.confirm)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -616,6 +638,8 @@ class DeleteProjectDialog(QDialog):
         )
         details.setWordWrap(True)
         layout.addWidget(details)
+        self.unlink_records = QCheckBox("同时解除数据库中该项目的任务与计划关联（不删除记录本身）", self)
+        self.unlink_records.setChecked(False)
         if references is not None:
             reference_label = QLabel(
                 f"当前数据库关联：{references[0]} 条任务、{references[1]} 条计划。"
@@ -623,6 +647,12 @@ class DeleteProjectDialog(QDialog):
                 "请另行检查知识库、备份和其他外部引用。", self)
             reference_label.setWordWrap(True)
             layout.addWidget(reference_label)
+            if references[0] > 0 or references[1] > 0:
+                layout.addWidget(self.unlink_records)
+            else:
+                self.unlink_records.hide()
+        else:
+            self.unlink_records.hide()
         layout.addWidget(QLabel(f"请输入项目名称以确认：{item['name']}", self))
 
         self.confirmation = QLineEdit(self)
@@ -948,6 +978,21 @@ class ProjectPage(QWidget):
         self.task_add_button.clicked.connect(self.create_shared_task)
         heading.addWidget(self.task_add_button)
         task_layout.addLayout(heading)
+        filter_row = QHBoxLayout()
+        self.task_search = QLineEdit()
+        self.task_search.setPlaceholderText("筛选任务…")
+        self.task_search.setAccessibleName("筛选项目任务")
+        self.task_search.textChanged.connect(self.apply_project_task_filters)
+        filter_row.addWidget(self.task_search, 1)
+        self.task_filter = QComboBox()
+        self.task_filter.setAccessibleName("任务筛选范围")
+        for caption, mode in (("全部任务", "all"), ("仅进行中", "active"), ("今日排期", "today")):
+            self.task_filter.addItem(caption, mode)
+        self.task_filter.currentIndexChanged.connect(self.apply_project_task_filters)
+        filter_row.addWidget(self.task_filter)
+        task_layout.addLayout(filter_row)
+        self.current_project_tasks = []
+        self.current_task_project = None
         task_list = QListWidget()
         task_list.setObjectName("ProjectTaskList")
         task_list.setWordWrap(True)
@@ -1019,14 +1064,43 @@ class ProjectPage(QWidget):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         toolbar = QHBoxLayout()
-        toolbar.addStretch()
+        status_label = QLabel("")
+        status_label.setObjectName("Subtitle")
+        toolbar.addWidget(status_label, 1)
         button = QPushButton("保存")
+        button.setProperty("primary", True)
         button.clicked.connect(lambda: self.save_project_context(relative, self.views[index]))
         self.project_context_save_buttons[relative] = button
+        if not hasattr(self, "project_context_status_labels"):
+            self.project_context_status_labels = {}
+        self.project_context_status_labels[relative] = status_label
+        self.views[index].textChanged.connect(lambda rel=relative, ed=self.views[index]: self._update_context_dirty(rel, ed))
         toolbar.addWidget(button)
         layout.addLayout(toolbar)
         layout.addWidget(self.views[index], 1)
         return page
+
+    def _update_context_dirty(self, relative, editor):
+        button = self.project_context_save_buttons.get(relative)
+        status_label = getattr(self, "project_context_status_labels", {}).get(relative)
+        if not button:
+            return
+        dirty = (relative in self.project_context_originals
+                 and not editor.isReadOnly()
+                 and editor.toPlainText() != self.project_context_originals[relative])
+        button.setText("保存 *" if dirty else "保存")
+        if status_label:
+            status_label.setText("有未保存修改（切换项目前请先保存）" if dirty else "")
+
+    def has_unsaved_project_context(self) -> list[str]:
+        dirty = []
+        for idx, relative in ((3, "agent/PROJECT.md"), (4, "agent/MEMORY.md")):
+            if (relative in self.project_context_originals
+                    and idx < len(self.views)
+                    and not self.views[idx].isReadOnly()
+                    and self.views[idx].toPlainText() != self.project_context_originals[relative]):
+                dirty.append(relative)
+        return dirty
 
     def save_project_context(self, relative, editor):
         item = self.selected()
@@ -1038,6 +1112,7 @@ class ProjectPage(QWidget):
         def saved(_result):
             if self.selected() and self.selected()["id"] == item["id"]:
                 self.project_context_originals[relative] = text
+                self._update_context_dirty(relative, editor)
                 self.project_detail_cache.pop((str(workspace.root), item["id"]), None)
             QMessageBox.information(self, "已保存", "项目 Agent 上下文已保存。")
         self.submit("保存项目 Agent 上下文",
@@ -1124,11 +1199,14 @@ class ProjectPage(QWidget):
         self.project_files.blockSignals(True)
         self.project_files.clear()
         preferred_row = None
+        t = tokens()
         for entry in entries:
             relative = entry["relative"]
             row = QListWidgetItem(entry["name"])
             row.setData(Qt.ItemDataRole.UserRole, relative)
             row.setToolTip(relative)
+            is_note = relative.startswith("笔记/")
+            row.setIcon(nav_icon(6 if is_note else 9, t["accent"] if is_note else t["secondary"]))
             self.project_files.addItem(row)
             if relative == preferred:
                 preferred_row = row
@@ -1154,6 +1232,7 @@ class ProjectPage(QWidget):
         if not self.selected_project_file():
             self.project_files.setCurrentItem(first)
         if not first:
+            self.project_file_preview.setProperty("_markdownSource", None)
             self.project_file_preview.setPlainText(self.file_error or "没有符合条件的笔记或资料。")
         self.update_selection_actions()
 
@@ -1174,6 +1253,7 @@ class ProjectPage(QWidget):
         workspace = self.workspace()
         is_note = relative.startswith("笔记/")
         read = workspace.note_document if is_note else workspace.project_document
+        self.project_file_preview.setProperty("_markdownSource", None)
         self.project_file_preview.setPlainText("正在读取预览…")
 
         def show(report):
@@ -1345,21 +1425,43 @@ class ProjectPage(QWidget):
         if not project or project.get("state") != "active":
             return
         identity = project["id"]
-        self.window.submit("生成项目任务 Markdown 备份",
-                           lambda context: self._write_project_task_backup(identity, context),
+        workspace = self.workspace()
+        self.window.submit(None, "生成项目任务 Markdown 备份",
+                           lambda context: self._write_project_task_backup(identity, context, workspace),
                            lambda report: self.update_project_task_backup_status(report),
                            persist_result=False)
 
     def populate_shared_project_task_lists(self, project, *, tasks=None, backup_status=None):
         if tasks is None:
             tasks = self.linked_project_tasks(project)
+        self.current_project_tasks = list(tasks)
+        self.current_task_project = project
         self.update_project_task_backup_status(backup_status)
+        self.apply_project_task_filters()
+
+    def apply_project_task_filters(self, *_):
+        project = getattr(self, "current_task_project", None) or self.selected()
+        tasks = list(getattr(self, "current_project_tasks", []))
+        query = self.task_search.text().strip().casefold() if hasattr(self, "task_search") else ""
+        mode = self.task_filter.currentData() if hasattr(self, "task_filter") else "all"
+        today_key = date.today().isoformat()
+        if query:
+            tasks = [task for task in tasks
+                     if query in (task.get("title", "") + " " + task.get("notes", "")).casefold()]
+        if mode == "active":
+            tasks = [task for task in tasks if not task.get("done", task["status"] == "done") and task.get("status") == "active"]
+        elif mode == "today":
+            tasks = [task for task in tasks if (task.get("occurrence_day") or task.get("due_date")) == today_key]
         for task_list in self.task_lists.values():
+            current_item = task_list.currentItem()
+            current_data = current_item.data(Qt.ItemDataRole.UserRole) if current_item else None
+            selected_id = current_data.get("id") if isinstance(current_data, dict) else ""
             task_list.blockSignals(True)
             task_list.clear()
             pending = [task for task in tasks if not task.get("done", task["status"] == "done")]
             completed = [task for task in tasks if task.get("done", task["status"] == "done")]
             can_edit = bool(project and project.get("state") == "active")
+            restored = None
             for title, group, empty_text in (("未完成", pending, "暂无未完成任务"),
                                              ("已完成", completed, "暂无已完成任务")):
                 heading = QListWidgetItem(f"{title}（{len(group)}）")
@@ -1375,6 +1477,10 @@ class ProjectPage(QWidget):
                     task_list.addItem(empty)
                 for task in group:
                     self._append_project_task_row(task_list, task, project, can_edit)
+                    if selected_id and task.get("id") == selected_id:
+                        restored = task_list.item(task_list.count() - 1)
+            if restored is not None:
+                task_list.setCurrentItem(restored)
             task_list.blockSignals(False)
 
     def _append_project_task_row(self, task_list, task, project, can_edit):
@@ -1420,7 +1526,9 @@ class ProjectPage(QWidget):
 
         state_label_str = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
         due_str = task.get("occurrence_day") or task.get("due_date") or "未设置日期"
-        meta_label = QLabel(f"{state_label_str} · {due_str}")
+        is_today_scheduled = (task.get("occurrence_day") or task.get("due_date")) == date.today().isoformat() and status != "done"
+        meta_text = f"{state_label_str} · 今日（{due_str}）" if is_today_scheduled else f"{state_label_str} · {due_str}"
+        meta_label = QLabel(meta_text)
         meta_label.setObjectName("ProjectTaskItemMeta")
         info_layout.addWidget(meta_label)
 
@@ -1456,9 +1564,12 @@ class ProjectPage(QWidget):
                 act.triggered.connect(lambda _checked=False, v=val, tsk=dict(task): self.set_shared_task_status(tsk, v))
 
             if not is_repeat and status != "done":
-                today_action = menu.addAction("加入今日")
-                today_action.setEnabled(task.get("due_date") != date.today().isoformat())
-                today_action.triggered.connect(lambda _checked=False: self.schedule_task_today(task))
+                if task.get("due_date") == date.today().isoformat():
+                    remove_today = menu.addAction("移出今日")
+                    remove_today.triggered.connect(lambda _checked=False, tsk=dict(task): self.unschedule_task(tsk))
+                else:
+                    today_action = menu.addAction("加入今日")
+                    today_action.triggered.connect(lambda _checked=False, tsk=dict(task): self.schedule_task_today(tsk))
             menu.addSeparator()
             menu.addAction("编辑任务…", lambda: self.edit_shared_task(task))
             menu.addAction("编辑状态及备注…", lambda: self.open_shared_task_status_dialog(task))
@@ -1670,6 +1781,28 @@ class ProjectPage(QWidget):
             return
         self.mutate_project_task(project, "安排项目任务到今天",
                                  lambda center: center.schedule_project_task_today(task))
+
+    def unschedule_task(self, task):
+        project = self.selected()
+        if not self.task_matches_selection(task, project) or project.get("state") != "active" or self.saving:
+            return
+        self.mutate_project_task(project, "移出今日排期",
+                                 lambda center: center.unschedule_project_task(task))
+
+    def refresh_theme_icons(self):
+        t = tokens()
+        if hasattr(self, "table"):
+            self.table.viewport().update()
+        if hasattr(self, "project_files"):
+            for index in range(self.project_files.count()):
+                row = self.project_files.item(index)
+                relative = row.data(Qt.ItemDataRole.UserRole) or ""
+                is_note = relative.startswith("笔记/")
+                row.setIcon(nav_icon(6 if is_note else 9, t["accent"] if is_note else t["secondary"]))
+        if hasattr(self, "current_project_tasks") and self.current_task_project is not None:
+            self.apply_project_task_filters()
+        if hasattr(self, "hero"):
+            self.hero.update()
 
     def mutate_project_task(self, project, title, mutation, on_saved=None):
         workspace = self.workspace()
@@ -2045,6 +2178,7 @@ class ProjectPage(QWidget):
         self.file_preview_version += 1
         if cached_report is None:
             self.project_files.clear()
+            self.project_file_preview.setProperty("_markdownSource", None)
             self.project_file_preview.setPlainText("正在读取项目文件…" if item else "请先选择项目。")
             self.overview.set_data(
                 {"checklist": {"tasks": [], "total": 0, "done": 0, "in_progress": 0, "pending": 0}},
@@ -2134,6 +2268,7 @@ class ProjectPage(QWidget):
                 elif index >= 3:
                     self.project_context_originals[self.document_paths[index]] = document["text"]
                     view.setPlainText(document["text"])
+                    self._update_context_dirty(self.document_paths[index], view)
                 else:
                     _set_styled_markdown(view, document["text"])
             self.update_selection_actions()
@@ -2351,7 +2486,12 @@ class ProjectPage(QWidget):
         inputs["name"].setFocus()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("保存")
+        buttons.button(QDialogButtonBox.StandardButton.Save).setProperty("primary", True)
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        delete_button = None
+        if milestone and values.get("line_number"):
+            delete_button = buttons.addButton("删除里程碑", QDialogButtonBox.ButtonRole.DestructiveRole)
+            delete_button.setProperty("danger", True)
         layout.addWidget(buttons)
         workspace = self.workspace()
         pending = ""
@@ -2378,6 +2518,23 @@ class ProjectPage(QWidget):
                 buttons.setEnabled(False)
                 self.milestone_status_jobs[pending] = project["id"]
 
+        def remove():
+            nonlocal pending
+            if QMessageBox.question(
+                dialog, "删除里程碑",
+                f"确定删除里程碑“{values.get('name', '')}”？\n将从 agent/MILESTONES.md 移除这一行。",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            pending = self.submit("删除里程碑", lambda context: workspace.delete_milestone(
+                project["id"], expected, values["line_number"], context), saved, persist_result=False)
+            if pending:
+                buttons.setEnabled(False)
+                self.milestone_status_jobs[pending] = project["id"]
+
+        if delete_button is not None:
+            delete_button.clicked.connect(remove)
         buttons.accepted.connect(save)
         buttons.rejected.connect(dialog.reject)
         self.window.task_completed.connect(finished)
@@ -2463,6 +2620,7 @@ class ProjectPage(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         confirmation = dialog.confirmation.text()
+        unlink_records = dialog.unlink_records.isChecked()
         workspace = self.workspace()
         owner = self.owner()
         if owner and self.window.is_busy(owner.id):
@@ -2470,18 +2628,27 @@ class ProjectPage(QWidget):
             return
 
         self.pause_move_watches()
+        def perform_delete(context):
+            report = workspace.delete_project(item["id"], confirmation, context)
+            if unlink_records:
+                report["unlinked"] = ActionCenter(self.window.store).unlink_project_records(
+                    item["id"], str(workspace.root))
+            return report
         def completed(report):
             if self.closed:
                 return
+            unlinked = report.get("unlinked")
+            extra = (f"已解除 {unlinked['tasks']} 条任务与 {unlinked['plans']} 条计划的项目关联（记录本身保留）。"
+                     if unlinked else "统一任务、计划和资源记录未删除。")
             QMessageBox.information(
                 self, "项目已删除",
                 f"“{report['name']}”（{report['project_id']}）已从项目登记中移除。\n"
-                "项目目录和已登记的 Obsidian 入口已删除；编号仍保留。\n"
-                "统一任务、计划和资源记录未删除。",
+                "项目目录和已登记的 Obsidian 入口已删除；编号仍保留。\n" + extra,
             )
+            self.window.planning_page.refresh()
         task_id = self.submit(
             "删除项目",
-            lambda context: workspace.delete_project(item["id"], confirmation, context),
+            perform_delete,
             completed,
         )
         if task_id:

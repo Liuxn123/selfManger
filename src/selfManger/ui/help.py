@@ -4,6 +4,8 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QListWidget, QPushButton, QTextBrowser, QVBoxLayout
 
+from .design import markdown_stylesheet, render_styled_markdown
+
 
 def guide_path() -> Path:
     return Path(__file__).resolve().parents[1] / "assets/docs/USER_GUIDE.md"
@@ -28,10 +30,15 @@ class GuideDialog(QDialog):
         ])
         content.addWidget(self.sections)
         self.viewer = QTextBrowser()
+        self.viewer.setObjectName("ProjectMarkdownPreview")
+        self.viewer.setProperty("styledMarkdown", True)
+        self.viewer.document().setDocumentMargin(18)
+        self.viewer.document().setDefaultStyleSheet(markdown_stylesheet())
         self.viewer.setOpenExternalLinks(True)
         try:
-            self.viewer.setMarkdown(guide_path().read_text(encoding="utf-8"))
+            render_styled_markdown(self.viewer, guide_path().read_text(encoding="utf-8"))
         except OSError:
+            self.viewer.setProperty("_markdownSource", None)
             self.viewer.setPlainText("使用说明文件缺失，请重新解压完整运行包；资料和配置不受影响。")
         content.addWidget(self.viewer, 1)
         layout.addLayout(content, 1)

@@ -1129,6 +1129,8 @@ class MainWindow(QMainWindow):
             self.help_button.setIcon(nav_icon(6, t["secondary"]))
         if hasattr(self, "notification_button"):
             self.notification_button.setIcon(nav_icon(11, t["secondary"]))
+        if hasattr(self, "project_page") and hasattr(self.project_page, "refresh_theme_icons"):
+            self.project_page.refresh_theme_icons()
 
     def page_changed(self, index: int) -> None:
         self.refresh_theme_icons()

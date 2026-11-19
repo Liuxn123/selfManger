@@ -230,6 +230,20 @@ def edit_milestone_table(source, values, line_number=None):
     return bom + "".join(lines)
 
 
+def delete_milestone_row(source, line_number):
+    """Remove one recognized milestone table row while preserving all other bytes."""
+    bom = "\ufeff" if source.startswith("\ufeff") else ""
+    source = source.removeprefix("\ufeff")
+    lines = source.splitlines(keepends=True)
+    tables = milestone_tables(source.replace("\r\n", "\n").replace("\r", "\n"))
+    match = next(((table, row) for table in tables for row in table["rows"]
+                  if row["line_number"] == line_number and row["editable"]), None)
+    if not match:
+        raise UserError("里程碑表格行无法删除，请先在 Obsidian 中检查该行。")
+    del lines[line_number - 1]
+    return bom + "".join(lines)
+
+
 def milestone_snapshot(rows, today=None):
     """Summarize milestone completion for project progress displays."""
     today = today or date.today()

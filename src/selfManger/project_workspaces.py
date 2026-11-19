@@ -811,6 +811,20 @@ class ProjectWorkspace:
             self.write(path, updated, expected_text)
         return {"project_id": identity, "path": str(path)}
 
+    def delete_milestone(self, identity, expected_text, line_number, context: TaskContext):
+        from .project_read_models import delete_milestone_row
+
+        with self.lock("DeleteMilestone"):
+            item = self.require_active_project(identity)
+            path = self.path(item["path"] + "/agent/MILESTONES.md")
+            if expected_text is None or not path.exists():
+                raise UserError("里程碑文档已变化，请刷新后重试。")
+            source = self._milestone_source(path, expected_text)
+            updated = delete_milestone_row(source, line_number)
+            context.checkpoint()
+            self.write(path, updated, expected_text)
+        return {"project_id": identity, "path": str(path)}
+
     def require_active_project(self, identity):
         item = self.project(identity)
         status = self.read(self.path(item["path"] + "/agent/STATUS.md"))

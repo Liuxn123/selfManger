@@ -440,14 +440,32 @@ class ProjectOverview(QWidget):
                 check.toggled.connect(change_milestone_status)
                 title_row.addWidget(check, 0, Qt.AlignmentFlag.AlignTop)
                 name = PreviewLabel(item["name"], "ProjectMilestoneTitle")
+                tooltip_parts = [item["name"]]
+                if item.get("criteria"):
+                    tooltip_parts.append("验收条件：" + item["criteria"])
+                if item.get("evidence"):
+                    tooltip_parts.append("验收证据：" + item["evidence"])
+                name.setToolTip("\n".join(tooltip_parts))
                 title_row.addWidget(name, 1)
                 if can_edit_milestones and item.get("editable"):
                     edit = link("编辑", lambda _checked=False, row=item: self.edit_milestone(row))
                     edit.setAccessibleName("编辑里程碑：" + item["name"])
                     title_row.addWidget(edit)
                 details.addLayout(title_row)
-                detail_text = " · ".join(value for value in (item.get("status", ""), item.get("date", "")) if value)
-                if detail_text: details.addWidget(label(detail_text, "ProjectRowMeta"))
+                meta_parts = [value for value in (item.get("status", ""), item.get("date", "")) if value]
+                if item.get("evidence") and item.get("evidence") not in {"无", "待补", "待定", "未验证", "-"}:
+                    meta_parts.append("证据：" + item["evidence"])
+                detail_text = " · ".join(meta_parts)
+                if detail_text:
+                    meta_label = label(detail_text, "ProjectRowMeta")
+                    meta_label.setWordWrap(True)
+                    meta_label.setToolTip("\n".join(tooltip_parts))
+                    details.addWidget(meta_label)
+                if item.get("criteria"):
+                    criteria_label = label("验收：" + item["criteria"], "ProjectRowMeta")
+                    criteria_label.setWordWrap(True)
+                    criteria_label.setToolTip("验收条件：" + item["criteria"])
+                    details.addWidget(criteria_label)
                 line.addLayout(details, 1)
                 self.milestones_body.addLayout(line)
             self.milestones_body.addStretch(1)

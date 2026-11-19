@@ -77,6 +77,7 @@ class PlanComposerTests(unittest.TestCase):
     def test_prototype_page_preview(self):
         timer = start_visual_timing(self)
         window, page = self.open_page()
+        page.select_view("quick-create")
         timer.run("settle", self.settle, window)
         setup_theme(self.app)
         window.resize(1680, 980)
