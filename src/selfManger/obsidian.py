@@ -35,10 +35,18 @@ def shortcut_project(workspace: ProjectWorkspace, identity: str) -> dict:
 
 
 def project_file_shortcuts(workspace: ProjectWorkspace, identity: str) -> dict:
-    item = shortcut_project(workspace, identity)
-    path, original, files = ProjectShortcuts(workspace, item).snapshot()
-    return {"directory": str(workspace.path(item["path"])), "files": files, "original": original,
-            "uri": open_uri(path) if path and path.suffix == ".md" else "", "path": str(path or "")}
+    with workspace.lock("ReadObsidianShortcuts"):
+        item = shortcut_project(workspace, identity)
+        shortcuts = ProjectShortcuts(workspace, item)
+        path, original, files = shortcuts.snapshot()
+        if path == shortcuts.legacy_visible and shortcuts.has_sources(files):
+            shortcuts.save(files, original)
+            path, original, files = shortcuts.snapshot()
+        paths = shortcuts.attached(path, files) if path is not None else {}
+    return {"directory": str(workspace.path(item["path"])), "name": item["name"],
+            "files": files, "original": original, "path": str(shortcuts.visible),
+            "links": {relative: {"uri": open_uri(alias), "path": str(alias)}
+                      for relative, alias in paths.items()}}
 
 
 def save_project_file_shortcuts(workspace: ProjectWorkspace, identity: str, files: list[str],

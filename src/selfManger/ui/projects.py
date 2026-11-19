@@ -363,11 +363,16 @@ class ProjectDialog(QDialog):
 class ProjectShortcutsDialog(QDialog):
     def __init__(self, parent, report: dict):
         super().__init__(parent)
-        self.setWindowTitle("Obsidian 文件快捷方式")
+        self.setWindowTitle(report["name"] + " · Obsidian 文件快捷方式")
         self.resize(560, 380)
         self.directory = Path(report["directory"])
+        self.links = report["links"]
+        self.original_files = set(report["files"])
+        self.needs_repair = self.original_files - self.links.keys()
         layout = QVBoxLayout(self)
-        hint = QLabel("在 Obsidian 的「03-项目 / 文件快捷方式」集中打开选中的项目原文件。")
+        folder = Path(report["path"]).name
+        hint = QLabel(f"在 Obsidian 文件树展开「03-项目 / 文件快捷方式 / {folder}」。")
+        hint.setTextFormat(Qt.TextFormat.PlainText)
         hint.setWordWrap(True)
         layout.addWidget(hint)
         actions = QHBoxLayout()
@@ -378,17 +383,21 @@ class ProjectShortcutsDialog(QDialog):
         self.remove_button.clicked.connect(self.remove_files)
         actions.addWidget(self.remove_button)
         actions.addStretch()
-        if report["uri"]:
-            open_button = QPushButton("在 Obsidian 中查看")
-            open_button.clicked.connect(lambda: parent.launch_obsidian(report))
-            actions.addWidget(open_button)
+        self.open_button = QPushButton("在 Obsidian 中打开")
+        self.open_button.clicked.connect(self.open_selected)
+        actions.addWidget(self.open_button)
         layout.addLayout(actions)
         self.listing = QListWidget()
         self.listing.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         layout.addWidget(self.listing, 1)
         self.listing.addItems(report["files"])
+        self.listing.itemDoubleClicked.connect(lambda _: self.open_selected())
         self.empty_hint = QLabel("尚未添加文件快捷方式。")
         layout.addWidget(self.empty_hint)
+        if self.needs_repair:
+            warning = QLabel("部分联接已断开。保存可重新联接现有原文件，并保留独立版本。")
+            warning.setWordWrap(True)
+            layout.addWidget(warning)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         save = self.buttons.button(QDialogButtonBox.StandardButton.Save)
         save.setText("保存")
@@ -397,17 +406,26 @@ class ProjectShortcutsDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
-        self.original_files = set(report["files"])
         self.listing.itemSelectionChanged.connect(self.update_actions)
+        if self.links:
+            self.listing.setCurrentRow(next(i for i, value in enumerate(report["files"]) if value in self.links))
         self.update_actions()
 
     def files(self) -> list[str]:
         return [self.listing.item(index).text() for index in range(self.listing.count())]
 
     def update_actions(self):
+        selected = self.listing.selectedItems()
         self.empty_hint.setVisible(not self.listing.count())
-        self.remove_button.setEnabled(bool(self.listing.selectedItems()))
-        self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(set(self.files()) != self.original_files)
+        self.remove_button.setEnabled(bool(selected))
+        self.open_button.setEnabled(len(selected) == 1 and selected[0].text() in self.links)
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(
+            bool(self.needs_repair) or set(self.files()) != self.original_files)
+
+    def open_selected(self):
+        selected = self.listing.selectedItems()
+        if len(selected) == 1 and selected[0].text() in self.links:
+            self.parent().launch_obsidian(self.links[selected[0].text()])
 
     def add_files(self):
         paths, _ = QFileDialog.getOpenFileNames(self, "选择项目文件", str(self.directory))
@@ -1797,16 +1815,19 @@ class ProjectPage(QWidget):
             self.message.setToolTip("Obsidian 与管家使用同一份文件；外部修改后点击刷新同步。归档不等于备份。")
             if vault_sync.get("hidden_count"):
                 message += f" 已从 Obsidian 隐藏 {vault_sync['hidden_count']} 个归档项目入口。"
+            if vault_sync.get("restored_count"):
+                message += f" 已恢复 {vault_sync['restored_count']} 个 Obsidian 项目入口。"
             errors = vault_sync.get("errors", [])
             if errors:
                 details = "；".join(f"{entry['project_id']}：{entry['message']}" for entry in errors[:3])
-                message += f" {len(errors)} 个归档入口未完成同步：{details}"
+                message += f" {len(errors)} 个项目入口未完成同步：{details}"
                 if len(errors) > 3:
                     message += "；…"
             self.message.setText(message)
         def load_projects(context):
             workspace = self.workspace()
-            vault_sync = workspace.sync_archived_vault_entries(context)
+            with workspace.lock("SyncVaultEntries"):
+                vault_sync = workspace.sync_vault_entries(context)
             workspace = workspace.read_snapshot()
             report = workspace.list_projects(context)
             milestone_progress = {}
@@ -2227,8 +2248,14 @@ class ProjectPage(QWidget):
             files = dialog.files()
             self.submit("保存 Obsidian 文件快捷方式",
                         lambda context: save_project_file_shortcuts(workspace, identity, files, report["original"]),
-                        lambda result: self.message.setText(f"已保存 {result['count']} 个 Obsidian 文件快捷方式。"),
+                        saved,
                         persist_result=False)
+
+        def saved(result):
+            self.message.setText(f"「{item['name']}」已保存 {result['count']} 个 Obsidian 文件联接。")
+            if result["recovery"]:
+                QMessageBox.information(self, "已保留文件版本",
+                                        "独立版本保存在以下目录：\n" + result["recovery"])
 
         self.submit("读取 Obsidian 文件快捷方式",
                     lambda context: project_file_shortcuts(workspace, identity),

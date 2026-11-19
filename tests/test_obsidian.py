@@ -9,7 +9,8 @@ from unittest.mock import patch
 from selfManger.domain import UserError
 from selfManger.obsidian import (index_uri, project_file_shortcuts, project_uri,
                                 save_project_file_shortcuts)
-from selfManger.project_workspaces import ProjectWorkspace, field
+from selfManger.project_shortcuts import ProjectShortcuts
+from selfManger.project_workspaces import ProjectWorkspace, field, replace_state
 from selfManger.runtime import TaskContext
 
 
@@ -109,12 +110,16 @@ class ObsidianTests(unittest.TestCase):
         identity = project["project_id"]
         source = Path(project["directory"]) / "文档/说明 # [初版].pdf"
         source.write_bytes(b"test original")
+        status = Path(project["directory"]) / "agent/STATUS.md"
         report = save_project_file_shortcuts(
-            self.workspace, identity, ["README.md", "文档/" + source.name], None)
+            self.workspace, identity, ["README.md", "agent/STATUS.md", "文档/" + source.name], None)
         shortcut = Path(report["path"])
         entry = self.workspace.root / self.workspace.project(identity)["vault_entry"]
         saved = project_file_shortcuts(self.workspace, identity)
-        self.assertIn(source.as_uri(), saved["original"])
+        alias = Path(saved["links"]["文档/" + source.name]["path"])
+        self.assertTrue(alias.samefile(source))
+        self.assertEqual(parse_qs(urlparse(saved["links"]["README.md"]["uri"]).query)["path"],
+                         [str(shortcut / "README.md")])
         self.assertIn("README.md", saved["files"])
         self.assertTrue(entry.exists())
         self.workspace.set_archived(identity, True, self.context)
@@ -122,7 +127,8 @@ class ObsidianTests(unittest.TestCase):
         self.assertFalse(entry.exists())
         self.workspace.set_archived(identity, False, self.context)
         self.assertTrue(entry.exists())
-        self.assertEqual(shortcut.read_text(encoding="utf-8"), saved["original"])
+        self.assertTrue(alias.samefile(source))
+        self.assertTrue((shortcut / "agent/STATUS.md").samefile(status))
         save_project_file_shortcuts(self.workspace, identity, ["README.md"], saved["original"])
         updated = project_file_shortcuts(self.workspace, identity)
         self.assertEqual(updated["files"], ["README.md"])
@@ -132,10 +138,56 @@ class ObsidianTests(unittest.TestCase):
         self.assertFalse(shortcut.exists())
         self.assertEqual(source.read_bytes(), b"test original")
 
+    def test_saved_markdown_page_migrates_to_a_native_file_link(self):
+        project = self.workspace.create("旧快捷方式", "迁移已有选择", False, self.context)
+        identity = project["project_id"]
+        item = self.workspace.project(identity)
+        shortcuts = ProjectShortcuts(self.workspace, item)
+        source = Path(project["directory"]) / "README.md"
+        self.workspace.write(shortcuts.legacy_visible, shortcuts._legacy_text(["README.md"], source.parent.as_uri()))
+        result = project_file_shortcuts(self.workspace, identity)
+        self.assertFalse(shortcuts.legacy_visible.exists())
+        self.assertTrue(Path(result["links"]["README.md"]["path"]).samefile(source))
+
+    def test_save_repairs_detached_hard_link_and_preserves_independent_version(self):
+        project = self.workspace.create("文件更新", "保留独立文件版本", False, self.context)
+        identity = project["project_id"]
+        source = Path(project["directory"]) / "README.md"
+        save_project_file_shortcuts(self.workspace, identity, ["README.md"], None)
+        saved = project_file_shortcuts(self.workspace, identity)
+        alias = Path(saved["links"]["README.md"]["path"])
+        alias.write_text("编辑同一文件", encoding="utf-8")
+        self.assertEqual(source.read_text(encoding="utf-8"), "编辑同一文件")
+        self.workspace.write(source, "原文件被替换", "编辑同一文件")
+        self.assertEqual(project_file_shortcuts(self.workspace, identity)["links"], {})
+        repaired = save_project_file_shortcuts(self.workspace, identity, ["README.md"], saved["original"])
+        self.assertTrue(alias.samefile(source))
+        self.assertEqual((Path(repaired["recovery"]) / "README.md").read_text(encoding="utf-8"), "编辑同一文件")
+        self.assertEqual(source.read_text(encoding="utf-8"), "原文件被替换")
+
+    def test_refresh_restores_hidden_entry_after_external_status_change(self):
+        project = self.workspace.create("外部恢复", "按真实项目状态修复 Vault 入口", True, self.context)
+        identity = project["project_id"]
+        item = self.workspace.project(identity)
+        entry = self.workspace.root / item["vault_entry"]
+        shortcut = Path(save_project_file_shortcuts(self.workspace, identity, ["README.md"], None)["path"])
+        self.workspace.set_archived(identity, True, self.context)
+        self.assertFalse(entry.exists())
+        self.assertFalse(shortcut.exists())
+        status = Path(project["directory"]) / "agent/STATUS.md"
+        before = self.workspace.read(status)
+        self.workspace.write(status, replace_state(before, "active"), before)
+        with self.workspace.lock("SyncVaultEntries"):
+            report = self.workspace.sync_vault_entries(self.context, only_identity=identity)
+        self.assertEqual(report, {"hidden_count": 0, "restored_count": 1, "errors": []})
+        self.assertTrue((entry / "agent/STATUS.md").samefile(status))
+        self.assertTrue((shortcut / "README.md").samefile(Path(project["directory"]) / "README.md"))
+        self.assertIn(identity, (entry.parent / "项目总览.md").read_text(encoding="utf-8"))
+
     def test_shortcuts_are_restored_if_project_entry_cannot_be_hidden(self):
         project = self.workspace.create("归档回退", "模拟 Vault 入口操作失败", True, self.context)
         identity = project["project_id"]
-        report = save_project_file_shortcuts(self.workspace, identity, ["README.md"], None)
+        report = save_project_file_shortcuts(self.workspace, identity, ["agent/STATUS.md"], None)
         status = Path(project["directory"]) / "agent/STATUS.md"
         previous = status.read_bytes()
         original_set_link = self.workspace._set_vault_entry_link
@@ -148,7 +200,7 @@ class ObsidianTests(unittest.TestCase):
         with patch.object(self.workspace, "_set_vault_entry_link", side_effect=fail_hide):
             with self.assertRaisesRegex(UserError, "模拟入口被占用"):
                 self.workspace.set_archived(identity, True, self.context)
-        self.assertTrue(Path(report["path"]).is_file())
+        self.assertTrue((Path(report["path"]) / "agent/STATUS.md").samefile(status))
         self.assertEqual(status.read_bytes(), previous)
         self.assertIn("归档回退", (self.workspace.root / "myself/03-项目/项目总览.md").read_text(encoding="utf-8"))
 
