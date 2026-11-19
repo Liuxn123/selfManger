@@ -120,7 +120,7 @@ class UsabilityTests(unittest.TestCase):
         self.until_idle(window)
         page.table.selectRow(0)
         self.until_idle(window)
-        page.documents.setCurrentIndex(1)
+        page.documents.setCurrentWidget(page.project_material_page)
         original_exec = QDialog.exec
         edited = []
         def write_note(dialog):
@@ -144,8 +144,8 @@ class UsabilityTests(unittest.TestCase):
         self.assertEqual(edited, [True])
         report = workspace.note_document(project["project_id"], "笔记/界面新建笔记.md")
         self.assertIn("第一行\n第二行", report["text"])
-        self.assertEqual(page.notes_list.currentItem().text(), "界面新建笔记")
-        self.assertIn("第一行\n第二行", page.notes_preview.toPlainText())
+        self.assertEqual(page.project_files.currentItem().text(), "界面新建笔记")
+        self.assertIn("第一行\n第二行", page.project_file_preview.toPlainText())
 
     def test_database_backup_is_decryptable_complete_and_excludes_other_files(self):
         window = self.make_window()

@@ -1,6 +1,7 @@
 import unittest
 
-from selfManger.ui.project_widgets import sections, overview_snapshot
+from selfManger.domain import UserError
+from selfManger.project_read_models import edit_milestone_table, milestone_rows, sections, overview_snapshot
 from selfManger.task_ordering import project_checklist_snapshot
 
 
@@ -41,6 +42,34 @@ class ProjectOverviewTests(unittest.TestCase):
         self.assertIn("实际日志内容", result["recent"])
         self.assertIn("2026-10-05 18:58", result["recent"])
         self.assertNotIn("完成了什么", result["recent"])
+
+    def test_recent_handoff_parses_bold_in_title_and_ignores_claims_and_fences(self):
+        text = ("## 2026-11-18 — **同步**\n- 已保存首轮记录\n"
+                "\n" + chr(96) * 3 + "\n## 2099-12-31 — 示例\n" + chr(96) * 3 + "\n"
+                "\n## RELEASE · 2026-11-18\n释放范围\n"
+                "\n## 2026-11-19 — 验证\n- 两项成功\n")
+        rows = overview_snapshot("", text, [])["recent_entries"]
+        self.assertEqual(rows, [("2026-11-19 — 验证", "两项成功"),
+                                ("2026-11-18 — **同步**", "已保存首轮记录")])
+
+    def test_milestone_edits_preserve_bom_crlf_unknown_columns_and_ids(self):
+        before = ("\ufeff# 里程碑\r\n\r\n"
+                  "| 编号 | 阶段成果 | 验收条件 | 目标日期 | 状态 | 验收证据 | 自定义 |\r\n"
+                  "|---|---|---|---|---|---|---|\r\n"
+                  "| M-001 | 旧名称 \\| 甲 | 通过 | 待定 | 进行中 | report.json | 自定义值 |\r\n"
+                  "\r\n### 备注\r\n未完成排期\r\n")
+        row = milestone_rows(before)[0]
+        self.assertEqual(row["name"], "旧名称 | 甲")
+        after = edit_milestone_table(before, {"name": "新名称 | 乙", "status": "已验收"}, row["line_number"])
+        self.assertEqual(after, before.replace("旧名称 \\| 甲", "新名称 &#124; 乙").replace("进行中", "已验收"))
+        added = edit_milestone_table(after, {"name": "第二项", "status": "草案"})
+        self.assertTrue(added.startswith("\ufeff"))
+        self.assertTrue(added.endswith("\r\n### 备注\r\n未完成排期\r\n"))
+        self.assertEqual([row["id"] for row in milestone_rows(added)], ["M-001", "M-002"])
+        with self.assertRaisesRegex(UserError, "验收证据"):
+            edit_milestone_table(after, {"name": "缺证据", "status": "已验收"})
+        with self.assertRaisesRegex(UserError, "保留原编号"):
+            edit_milestone_table(after, {"id": "M-099"}, row["line_number"])
 
 
 if __name__ == "__main__":

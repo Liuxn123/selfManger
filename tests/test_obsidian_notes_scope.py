@@ -82,18 +82,18 @@ class NotesScopeTests(unittest.TestCase):
         self.register_notes(workspace,item)
         workspace._link(item["vault_entry"]+"/笔记",Path(note["path"]).parent)
         page=window.project_page
-        page.notes_list.blockSignals(True)
+        page.project_files.blockSignals(True)
         row=QListWidgetItem("学习说明")
         row.setData(Qt.ItemDataRole.UserRole,note["relative"])
-        page.notes_list.addItem(row)
-        page.notes_list.setCurrentItem(row)
-        page.notes_list.blockSignals(False)
+        page.project_files.addItem(row)
+        page.project_files.setCurrentItem(row)
+        page.project_files.blockSignals(False)
         def submit(_title,operation,callback,**kwargs):
             callback(operation(TaskContext()))
         with patch.object(page,"selected",return_value=item), patch.object(page,"workspace",return_value=workspace), \
              patch.object(page,"submit",side_effect=submit), \
              patch("selfManger.ui.projects.QDesktopServices.openUrl",return_value=True) as opened:
-            page.open_selected_note()
+            page.open_selected_project_file()
             page.open_notes_directory()
             self.assertEqual(opened.call_count,2)
             note_url, folder_url = [call.args[0] for call in opened.call_args_list]

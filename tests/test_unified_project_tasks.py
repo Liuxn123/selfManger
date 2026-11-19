@@ -1,9 +1,11 @@
 from uuid import uuid4
 """Unified task creation and editing retain legacy identities and recurrence."""
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QToolButton
 from tests import test_project_task_interactions as fixture
 from tests.support import evidence_root
 from selfManger.action_center import ActionCenter, is_personal_action
@@ -11,6 +13,7 @@ from selfManger.ui.task_dialog import UnifiedTaskDialog
 from selfManger.ui.action_page import ItemEditor, ItemDialog
 from selfManger.ui.theme import setup_theme, apply_theme
 from selfManger.storage import Store
+from selfManger.runtime import TaskContext
 
 
 class UnifiedProjectTaskTests(unittest.TestCase):
@@ -22,6 +25,58 @@ class UnifiedProjectTaskTests(unittest.TestCase):
     close_window = fixture.ProjectTaskInteractionTests.close_window
     seed = fixture.ProjectTaskInteractionTests.seed
     select_task = fixture.ProjectTaskInteractionTests.select_task
+
+    def task_menu_action(self, page, title):
+        listing = page.task_lists["tasks"]
+        button = listing.itemWidget(listing.currentItem()).findChild(QToolButton, "ProjectTaskItemStatusBtn")
+        return next(action for action in button.menu().actions() if action.text() == title)
+
+    def test_quick_task_enters_workbench_and_completion_reuses_the_record(self):
+        window, page, workspace, project = self.seed()
+        center = ActionCenter(window.store)
+        page.documents.setCurrentWidget(page.task_page)
+        page.quick_task.setText("工作台联动任务")
+        QTest.keyClick(page.quick_task, Qt.Key.Key_Return)
+        self.settle(window)
+        [task] = center.project_tasks(project, str(workspace.root))
+        self.assertFalse(is_personal_action(task))
+        self.assertIsNone(task["due_date"])
+        self.assertEqual(page.quick_task.text(), "")
+        self.assertFalse(any(row["planned_task_id"] == task["id"]
+                             for row in window.today_page.report["tasks"]))
+
+        self.select_task(page, task["id"])
+        self.task_menu_action(page, "加入今日").trigger()
+        self.settle(window)
+        today = date.today()
+        self.assertEqual(window.store.planned_task(task["id"])["due_date"], today.isoformat())
+        self.assertFalse(any(row["id"] == task["id"] for row in center.actions("all")))
+        workbench = window.today_page
+        personal = center.save_action({"title": "工作台排序参照", "due_date": today.isoformat()})
+        workbench.refresh()
+        self.settle(window)
+        workbench.reorder_action(task["id"], personal["id"], after=True)
+        self.settle(window)
+        ordered = window.store.setting("daily_action_order")
+        self.assertLess(ordered.index(personal["id"]), ordered.index(task["id"]))
+        listing = workbench.group_lists["today"]
+        item = next(listing.item(i) for i in range(listing.count())
+                    if listing.item(i).data(Qt.ItemDataRole.UserRole) == ("planned", task["id"]))
+        item.setCheckState(Qt.CheckState.Checked)
+        self.settle(window)
+        self.assertEqual(window.store.planned_task(task["id"])["status"], "done")
+        self.assertEqual(len(center.project_tasks(project, str(workspace.root))), 1)
+        self.assertIn("已完成（1）", [page.task_lists["tasks"].item(i).text()
+                                     for i in range(page.task_lists["tasks"].count())])
+        document = workspace.path(workspace.project(project)["path"] + "/任务/项目任务.md")
+        self.assertIn("工作台联动任务", workspace.read(document))
+        workbench.set_day(today + timedelta(days=1))
+        self.settle(window)
+        self.assertFalse(any(row["planned_task_id"] == task["id"] for row in workbench.report["tasks"]))
+        workspace.set_archived(project, True, TaskContext())
+        workbench.set_day(today)
+        self.settle(window)
+        self.assertFalse(any(row["planned_task_id"] == task["id"] for row in workbench.report["tasks"]))
 
     def test_task_completion_groups_and_status_moves(self):
         setup_theme(self.app)
@@ -57,8 +112,8 @@ class UnifiedProjectTaskTests(unittest.TestCase):
         self.assertEqual(rows[1]['id'], tasks[0]['id'])
         # Completed rows retain selection, editing, and the ability to return to unfinished.
         done = self.select_task(page, tasks[1]['id']).data(Qt.ItemDataRole.UserRole)
-        self.assertTrue(page.task_edit_buttons['tasks'].isEnabled())
-        self.assertTrue(page.task_delete_buttons['tasks'].isEnabled())
+        self.assertTrue(self.task_menu_action(page, "编辑任务…").isEnabled())
+        self.assertTrue(self.task_menu_action(page, "删除任务…").isEnabled())
         page.set_shared_task_status(done, 'active')
         self.settle(window)
         self.assertIn('未完成（2）', contents())
@@ -91,7 +146,7 @@ class UnifiedProjectTaskTests(unittest.TestCase):
             self.assertEqual(dialog.result(), 1)
             return dialog.result()
         with patch.object(UnifiedTaskDialog, 'exec', create):
-            page.task_add_buttons['tasks'].click()
+            page.task_add_button.click()
         created = next(t for t in page.linked_project_tasks(page.selected()) if t['title'] == '自由创建的新任务')
         self.assertFalse(is_personal_action(created))
         self.assertEqual(created['status'], 'done')
@@ -106,7 +161,7 @@ class UnifiedProjectTaskTests(unittest.TestCase):
             self.assertEqual(dialog.result(), 1)
             return dialog.result()
         with patch.object(UnifiedTaskDialog, 'exec', edit):
-            page.task_edit_buttons['tasks'].click()
+            self.task_menu_action(page, "编辑任务…").trigger()
         self.assertEqual(window.store.planned_task(old['id'])['status'], 'done')
         self.assertEqual(window.store.planned_task(old['id'])['title'], '历史任务也能自由编辑')
         self.assertEqual(window.store.planned_task(old['id'])['source'], 'manual')

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget, QL
     QComboBox, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QSplitter, QTextBrowser, QDialog, QDialogButtonBox, QFormLayout, QTextEdit, QCheckBox,
     QFileDialog, QMessageBox, QInputDialog, QListWidget, QListWidgetItem, QToolButton,
-    QFrame, QSizePolicy, QScrollArea, QTreeWidget, QTreeWidgetItem, QApplication, QGridLayout, QMenu)
+    QFrame, QSizePolicy, QScrollArea, QApplication, QMenu, QStackedWidget)
 
 from ..domain import Resource, UserError
 from ..action_center import ActionCenter, is_personal_action
@@ -25,15 +25,17 @@ from ..project_workspaces import ProjectWorkspace, STATES, today
 from ..project_prompts import project_prompt
 from ..obsidian import project_uri
 from ..project_details import ProjectDetailReader
-from ..project_read_models import milestone_rows, milestone_snapshot
+from ..project_read_models import (LEGACY_MILESTONE_STATES, MILESTONE_STATES, dated_handoff_entries,
+                                   milestone_rows, milestone_snapshot, milestone_tables)
+from ..workbench import project_context
 from ..project_git import validate_project_repository_url
 from .components import FlowLayout, nav_icon
 from .design import tokens
 from .tasks import ReadWorker
 from .project_initialization import ProjectInitializationPanel
-from .today_widgets import COLORS, ROW_DATA, label
-from .project_widgets import (ProjectCardDelegate, ProjectMetric, ProjectMetrics, ProjectHero,
-    ProjectOverview)
+from .project_skills import ProjectSkillsDialog
+from .today_widgets import ROW_DATA, label
+from .project_widgets import ProjectCardDelegate, ProjectHero, ProjectOverview
 from .task_dialog import UnifiedTaskDialog
 from .plan_module_widgets import ProjectTaskStatusDialog
 from .presentation import markdown_preserving_linebreaks
@@ -59,9 +61,7 @@ class ProjectLogView(QWidget):
 
     def set_text(self, text):
         self.text = text
-        headings = list(re.finditer(r"(?m)^## (.+)$", text))
-        self.entries = [(match.group(1), text[match.start():headings[i + 1].start() if i + 1 < len(headings) else len(text)].strip())
-                        for i, match in enumerate(headings) if re.search(r"\d{4}-\d{2}-\d{2}", match.group(1))]
+        self.entries = [(title, f"## {title}\n\n{body}") for title, body in dated_handoff_entries(text)]
         self.entries.reverse()
         self.selector.blockSignals(True)
         self.selector.clear()
@@ -89,6 +89,24 @@ class ProjectPromptDialog(QDialog):
         hint = QLabel("复制接手提示词即可继续。需求留空时按 TASKS 顺序推进；新项目先核对规划并请你确认。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
+        self.request = QTextEdit()
+        self.request.setAcceptRichText(False)
+        self.request.setPlaceholderText("填写本轮需求（可选）")
+        self.request.setAccessibleName("本轮需求")
+        self.request.setMaximumHeight(90)
+        self.request.textChanged.connect(self.refresh_prompt)
+        layout.addWidget(self.request)
+        references = QHBoxLayout()
+        references.addWidget(QLabel("补充参考"))
+        self.references = {}
+        for caption, path in (("阶段里程碑", "agent/MILESTONES.md"), ("任务快照", "任务/项目任务.md")):
+            control = QCheckBox(caption)
+            control.setToolTip(path)
+            control.toggled.connect(self.refresh_prompt)
+            self.references[path] = control
+            references.addWidget(control)
+        references.addStretch()
+        layout.addLayout(references)
         self.preview = QTextEdit()
         self.preview.setReadOnly(True)
         layout.addWidget(self.preview, 1)
@@ -101,10 +119,12 @@ class ProjectPromptDialog(QDialog):
         layout.addWidget(buttons)
         self.item = item
         self.refresh_prompt()
+        self.request.setFocus()
 
     def refresh_prompt(self, *_):
         self.preview.setPlainText(project_prompt(
-            self.item["name"], self.item["id"], self.item["directory"]))
+            self.item["name"], self.item["id"], self.item["directory"], self.request.toPlainText(),
+            [path for path, control in self.references.items() if control.isChecked()]))
         self.copy_button.setText("复制提示词")
 
     def copy_prompt(self):
@@ -155,8 +175,12 @@ class ProjectDialog(QDialog):
         basic_layout.addLayout(form)
         self.goal.setMaximumHeight(160)
         basic_layout.addStretch()
+        application_window = parent.window
+        if callable(application_window):
+            application_window = application_window()
         self.initialization_panel = ProjectInitializationPanel(
-            self, getattr(parent, "window", None), self.initialization_preview_context)
+            self, application_window, self.initialization_preview_context)
+        form.insertRow(3, "项目类型", self.initialization_panel.project_type)
         self.initialization_panel.insertTab(0, basic_page, "项目信息")
         for i in range(self.initialization_panel.count()):
             self.initialization_panel.setTabText(i, f"{i + 1}. " + self.initialization_panel.tabText(i))
@@ -189,12 +213,18 @@ class ProjectDialog(QDialog):
     def update_step(self, *_):
         index = self.initialization_panel.currentIndex()
         last = index == self.initialization_panel.count() - 1
-        self.step_label.setText(f"第 {index + 1} 步，共 4 步")
-        self.back_button.setEnabled(index > 0)
+        basic = index == 0
+        self.step_label.setText("" if basic else f"高级配置 {index} / 3")
+        self.back_button.setVisible(not basic)
         self.next_button.setVisible(not last)
-        self.next_button.setDefault(not last)
-        self.create_button.setVisible(last)
-        self.create_button.setDefault(last)
+        self.next_button.setText("高级配置 →" if basic else "下一步")
+        self.next_button.setProperty("primary", not basic)
+        self.next_button.style().unpolish(self.next_button)
+        self.next_button.style().polish(self.next_button)
+        self.next_button.setDefault(not basic and not last)
+        self.create_button.setVisible(basic or last)
+        self.create_button.setText("创建项目（使用默认规范）" if basic else "创建项目")
+        self.create_button.setDefault(basic or last)
 
     def next_step(self):
         if self.initialization_panel.currentIndex() == 0 and not self.validate_basics():
@@ -258,21 +288,22 @@ class ProjectDialog(QDialog):
         return True
 
     def confirm(self):
-        if self.initialization_panel.currentIndex() != 3:
+        index = self.initialization_panel.currentIndex()
+        if index not in (0, self.initialization_panel.count() - 1):
             self.next_step()
             return
         if not self.validate_basics():
             self.initialization_panel.setCurrentIndex(0)
             return
         try:
-            self.initialization_selection = self.initialization_panel.selection()
+            self.initialization_selection = self.initialization_panel.selection(defaults=index == 0)
         except UserError as exc:
             QMessageBox.warning(self, "初始化选项需要检查", str(exc))
             return
         self.accept()
 
     def initialization_preview_context(self):
-        project_root = self.parent().root() if self.parent() is not None else None
+        project_root = self.initialization_panel.window.service.project_workspace_root()
         if project_root is None:
             raise UserError("请先选择项目工作区，再预览创建内容。")
         folder = self.folder_name.text().strip() or "project-folder"
@@ -460,8 +491,7 @@ class ProjectPage(QWidget):
         self.project_detail_timer.setSingleShot(True)
         self.project_detail_timer.setInterval(140)
         self.project_detail_timer.timeout.connect(self._start_pending_project_details)
-        self.note_preview_version = 0
-        self.notes_project_id = ""
+        self.file_preview_version = 0
         self.move_task = ""
         self.move_watchers = []
         self.move_selection = None
@@ -474,9 +504,10 @@ class ProjectPage(QWidget):
         self.last_used_project_id = ""
         self.status_text, self.task_text = "", ""
         self.document_errors = {}
+        self.overview_tasks = {}
         self.project_details = {}
         self.closed = False
-        self.milestones_document_exists = False
+        self.milestones_document = None
         self.setObjectName("ProjectPage")
         self._build_project_sidebar()
         self._build_project_detail()
@@ -622,75 +653,20 @@ class ProjectPage(QWidget):
         hero_text.addWidget(self.project_name)
         hero_text.addWidget(self.project_identity)
         hero_heading.addLayout(hero_text, 1)
-        self.edit_project_info_button = QPushButton("编辑项目")
+        self.edit_project_info_button = QPushButton("编辑信息")
         self.edit_project_info_button.clicked.connect(self.edit_project_info)
         hero_heading.addWidget(self.edit_project_info_button, 0, Qt.AlignmentFlag.AlignTop)
         hero_layout.addLayout(hero_heading)
         self.project_readonly_hint = label("", "TodayMuted")
         self.project_readonly_hint.setWordWrap(True)
         hero_layout.addWidget(self.project_readonly_hint)
-        self.hero_body = QWidget()
-        self.hero_body.setObjectName("ProjectHeroBody")
-        self.hero_body_layout = QGridLayout(self.hero_body)
-        self.hero_body_layout.setContentsMargins(0, 0, 0, 0)
-        self.hero_body_layout.setHorizontalSpacing(22)
-        self.hero_body_layout.setVerticalSpacing(10)
-        self.hero_description = QWidget()
-        description = QVBoxLayout(self.hero_description)
-        description.setContentsMargins(0, 0, 0, 0)
-        description.setSpacing(6)
-        description.addWidget(label("项目介绍", "TodaySectionTitle"))
-        self.delete_project_button = QPushButton("删除项目")
-        self.delete_project_button.setProperty("danger", True)
-        self.delete_project_button.clicked.connect(self.delete_project)
-        self.description_label = label("由你编写项目介绍，补充项目背景、目标或说明。", "ProjectDescriptionLabel")
-        self.description_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.description_label.setWordWrap(True)
-        self.description_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        description.addWidget(self.description_label)
-        description.addStretch(1)
-        self.hero_facts = QWidget()
-        self.hero_facts.setObjectName("ProjectHeroFacts")
-        facts = QGridLayout(self.hero_facts)
-        facts.setContentsMargins(12, 10, 12, 10)
-        facts.setHorizontalSpacing(14)
-        facts.setVerticalSpacing(10)
-        self.hero_info_values = {}
-        for index, (key, caption) in enumerate((("phase", "当前阶段"), ("owner", "负责人"),
-                                               ("period", "计划周期"), ("priority", "优先级"))):
-            block = QVBoxLayout()
-            block.setSpacing(3)
-            block.addWidget(label(caption, "TodayMuted"))
-            value = label("未设置", "ProjectHeroFactValue")
-            value.setWordWrap(True)
-            value.setTextFormat(Qt.TextFormat.PlainText)
-            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            block.addWidget(value)
-            facts.addLayout(block, index // 2, index % 2)
-            self.hero_info_values[key] = value
-        facts.setColumnStretch(0, 1)
-        facts.setColumnStretch(1, 1)
-        self.hero_body_layout.addWidget(self.hero_description, 0, 0)
-        self.hero_body_layout.addWidget(self.hero_facts, 0, 1)
-        self.hero_body_layout.setColumnStretch(0, 3)
-        self.hero_body_layout.setColumnStretch(1, 4)
-        hero_layout.addWidget(self.hero_body)
         self.project_meta = label("", "TodayMuted")
-        self.project_meta.setObjectName("ProjectHeroMeta")
         self.project_meta.setWordWrap(True)
-        self.project_meta.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        hero_layout.addWidget(self.project_meta)
-        self.project_details_button = QToolButton()
-        self.project_details_button.setText("展开详情")
-        self.project_details_button.setCheckable(True)
-        self.hero_body.hide()
         self.project_meta.hide()
-        def show_details(checked):
-            self.hero_body.setVisible(checked)
-            self.project_meta.setVisible(checked)
-            self.project_details_button.setText("收起详情" if checked else "展开详情")
-            self.hero.fit()
-        self.project_details_button.toggled.connect(show_details)
+        hero_layout.addWidget(self.project_meta)
+        self.project_prompt_button = QPushButton("AI 提示词")
+        self.project_prompt_button.setProperty("primary", True)
+        self.project_prompt_button.clicked.connect(self.show_project_prompt)
         hero_actions = FlowLayout()
         self.project_more_button = QToolButton()
         self.project_more_button.setObjectName("ProjectHeaderLink")
@@ -700,25 +676,17 @@ class ProjectPage(QWidget):
         self.archive_project_action = menu.addAction("归档项目", self.move_project)
         self.delete_project_action = menu.addAction("删除项目", self.delete_project)
         self.project_more_button.setMenu(menu)
-        self.delete_project_button.setParent(hero)
-        self.delete_project_button.hide()
-        for action in (self.open_project_button, self.obsidian_button,
-                       self.project_details_button, self.archive_button, self.project_more_button):
-            action.setObjectName("ProjectHeaderLink")
+        for action in (self.project_prompt_button, self.open_project_button, self.obsidian_button,
+                       self.archive_button, self.project_more_button):
+            if action is not self.project_prompt_button:
+                action.setObjectName("ProjectHeaderLink")
             hero_actions.addWidget(action)
         hero_layout.addLayout(hero_actions)
         # Show only after the layout has attached the button to the hero.
         self.obsidian_button.show()
-        hero.body_grid = self.hero_body_layout
-        hero.description_widget = self.hero_description
-        hero.facts_widget = self.hero_facts
         self.project_detail_layout.addWidget(hero)
 
     def _build_project_tabs(self):
-        self.metrics = [ProjectMetric(title, color, icon) for title, color, icon in (
-            ("当前阶段", COLORS[0], 15), ("清单任务", COLORS[2], 9),
-            ("项目日志", COLORS[3], 13))]
-        self.metrics_row = ProjectMetrics(self.metrics)
         self.documents = QTabWidget()
         self.documents.setObjectName("ProjectTabs")
         self.documents.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
@@ -727,6 +695,7 @@ class ProjectPage(QWidget):
         self.document_paths = ["agent/STATUS.md", "agent/TASKS.md", "agent/HANDOFF.md",
                                "agent/PROJECT.md", "agent/MEMORY.md"]
         self.project_context_originals = {}
+        self.project_context_save_buttons = {}
         for index, name in enumerate(("当前状态", "任务入口", "日志与交接", "项目上下文", "长期记忆")):
             view = QTextEdit() if index >= 3 else QTextBrowser()
             if isinstance(view, QTextBrowser):
@@ -738,28 +707,25 @@ class ProjectPage(QWidget):
             self.views.append(view)
 
         self.overview = ProjectOverview(
-            lambda: self.documents.setCurrentWidget(self.task_page),
-            self.edit_project_info,
-            self.show_project_activity,
-            lambda: self.documents.setCurrentWidget(self.milestones_page),
-            self.toggle_shared_task,
-            self.set_milestone_status,
-            self.open_project_document,
-            self.upload_project_document,
-            lambda: self.documents.setCurrentWidget(self.project_material_page),
+            open_tasks=lambda: self.documents.setCurrentWidget(self.task_page),
+            open_activity=self.show_project_activity,
+            open_materials=lambda: self.documents.setCurrentWidget(self.project_material_page),
+            open_document=self.open_project_document,
+            open_milestone_document=lambda: self.open_project_document("agent/MILESTONES.md"),
+            edit_milestone=self.edit_milestone,
+            toggle_milestone=self.set_milestone_status,
+            change_task=self.change_overview_task,
+            edit_task=self.edit_overview_task,
         )
         self.documents.addTab(self.overview, "概览")
         self._build_task_page()
-        self._build_agent_documents()
         self._build_materials_page()
-        self._build_notes_page()
-        self._build_milestones_page()
-        self.documents.addTab(self.project_docs, "Agent 文档")
+        self._build_agent_documents()
         self.documents.setMinimumWidth(0)
         self.documents.setMinimumHeight(400)
         self.overview.layout().setContentsMargins(24, 0, 24, 24)
         self.documents.currentChanged.connect(self.on_project_tab_changed)
-        self.project_docs.currentChanged.connect(self.update_selection_actions)
+        self.agent_document_choice.currentIndexChanged.connect(self.update_selection_actions)
         self.project_detail_layout.addWidget(self.documents, 1)
 
     def _finish_project_page(self):
@@ -788,9 +754,6 @@ class ProjectPage(QWidget):
         task_layout = QVBoxLayout(self.task_page)
         task_layout.setContentsMargins(16, 14, 16, 14)
         task_layout.setSpacing(12)
-        task_hint = QLabel("直接新建任务，双击编辑内容；完成状态与关联行动同步。")
-        task_hint.setWordWrap(True)
-        task_layout.addWidget(task_hint)
         task_toolbar = QHBoxLayout()
         self.project_task_backup_label = QLabel("Markdown 任务备份状态将在项目读取后显示。")
         self.project_task_backup_label.setObjectName("Subtitle")
@@ -801,104 +764,76 @@ class ProjectPage(QWidget):
         self.refresh_project_task_backup_button.hide()
         self.project_task_backup_label.hide()
         task_layout.addLayout(task_toolbar)
-        task_columns = QHBoxLayout()
-        task_columns.setSpacing(12)
-        self.task_lists = {}
-        self.task_add_buttons = {}
-        self.task_edit_buttons = {}
-        self.task_status_buttons = {}
-        self.task_delete_buttons = {}
-        for source, title, document_hint, document_path in (
-            ("tasks", "任务", "双击任务可编辑；状态和日期与关联行动同步。", "agent/TASKS.md"),
-        ):
-            card_frame = QFrame()
-            card_frame.setObjectName("ProjectTaskCard")
-            card_layout = QVBoxLayout(card_frame)
-            card_layout.setContentsMargins(16, 14, 16, 14)
-            card_layout.setSpacing(10)
-            heading = QHBoxLayout()
-            heading.addWidget(label(title, "TodaySectionTitle"), 1)
-            add_button = QPushButton("＋ 新建任务")
-            add_button.setProperty("primary", True)
-            add_button.clicked.connect(self.create_shared_task)
-            heading.addWidget(add_button)
-            card_layout.addLayout(heading)
-            hint = QLabel(document_hint)
-            hint.setObjectName("Subtitle")
-            card_layout.addWidget(hint)
-            task_list = QListWidget()
-            task_list.setObjectName("ProjectTaskList")
-            task_list.setWordWrap(True)
-            task_list.setSpacing(4)
-            task_list.itemDoubleClicked.connect(lambda _item: self.edit_shared_task())
-            card_layout.addWidget(task_list, 1)
-            edit_button = QPushButton("编辑所选任务")
-            edit_button.setEnabled(False)
-            edit_button.clicked.connect(self.edit_shared_task)
-            def on_current_item_changed(current, previous):
-                if previous:
-                    w = task_list.itemWidget(previous)
-                    if w:
-                        w.setProperty("selected", False)
-                        w.style().unpolish(w)
-                        w.style().polish(w)
-                if current:
-                    w = task_list.itemWidget(current)
-                    if w:
-                        w.setProperty("selected", True)
-                        w.style().unpolish(w)
-                        w.style().polish(w)
-                self.update_selection_actions()
-            task_list.currentItemChanged.connect(on_current_item_changed)
-            actions = QHBoxLayout()
-            actions.addStretch()
-            status_button = QPushButton("编辑状态")
-            status_button.clicked.connect(self.edit_shared_task_status)
-            delete_button = QPushButton("删除任务")
-            delete_button.clicked.connect(self.delete_shared_task)
-            for button in (edit_button, status_button, delete_button):
-                button.setEnabled(False)
-                actions.addWidget(button)
-            card_layout.addLayout(actions)
-            self.task_status_buttons[source] = status_button
-            self.task_delete_buttons[source] = delete_button
-            self.task_lists[source] = task_list
-            self.task_add_buttons[source] = add_button
-            self.task_edit_buttons[source] = edit_button
-            task_columns.addWidget(card_frame, 1)
-        task_layout.addLayout(task_columns, 1)
+        heading = QHBoxLayout()
+        self.quick_task = QLineEdit()
+        self.quick_task.setPlaceholderText("输入任务名称，按 Enter 添加")
+        self.quick_task.setAccessibleName("快速添加项目任务")
+        self.quick_task.returnPressed.connect(self.quick_create_task)
+        heading.addWidget(self.quick_task, 1)
+        self.task_add_button = QPushButton("详细新建")
+        self.task_add_button.clicked.connect(self.create_shared_task)
+        heading.addWidget(self.task_add_button)
+        task_layout.addLayout(heading)
+        task_list = QListWidget()
+        task_list.setObjectName("ProjectTaskList")
+        task_list.setWordWrap(True)
+        task_list.setSpacing(4)
+        task_list.itemDoubleClicked.connect(lambda _item: self.edit_shared_task())
+        task_list.currentItemChanged.connect(self.highlight_task_card)
+        task_layout.addWidget(task_list, 1)
+        self.task_lists = {"tasks": task_list}
+
         self.documents.addTab(self.task_page, "任务")
 
+    def highlight_task_card(self, current, previous):
+        task_list = self.task_lists["tasks"]
+        for item, selected in ((previous, False), (current, True)):
+            card = task_list.itemWidget(item) if item else None
+            if card:
+                card.setProperty("selected", selected)
+                card.style().unpolish(card)
+                card.style().polish(card)
+
     def _build_agent_documents(self):
-        self.project_docs = QTabWidget()
-        self.project_docs.addTab(self.views[0], "当前状态")
-        self.log_view = ProjectLogView(self.views[2])
-        self.project_docs.addTab(self.log_view, "日志与交接")
-        self.ensure_agent_framework_button = QPushButton("补齐缺失的 Agent 入口文件")
+        self.agent_page = QWidget()
+        layout = QVBoxLayout(self.agent_page)
+        layout.setContentsMargins(16, 14, 16, 14)
+        toolbar = FlowLayout()
+        self.agent_document_choice = QComboBox()
+        self.agent_document_choice.setAccessibleName("Agent 协作文档")
+        toolbar.addWidget(self.agent_document_choice)
+        self.skills_button = QPushButton("管理项目 Skills")
+        self.skills_button.clicked.connect(self.show_project_skills)
+        toolbar.addWidget(self.skills_button)
+        self.ensure_agent_framework_button = QPushButton("补齐入口文件")
         self.ensure_agent_framework_button.clicked.connect(self.ensure_agent_framework)
-        self.project_docs.addTab(self._context_editor_page(3, "agent/PROJECT.md"), "项目上下文")
-        self.project_docs.addTab(self._context_editor_page(4, "agent/MEMORY.md"), "长期记忆")
-        entry_page = QWidget()
-        entry_layout = QVBoxLayout(entry_page)
-        entry_hint = QLabel("为已有项目非破坏性地补齐缺失的 AGENTS.md、CLAUDE.md、PROJECT.md 和 MEMORY.md。已有文件保持不变。")
-        entry_hint.setWordWrap(True)
-        entry_layout.addWidget(entry_hint)
-        entry_layout.addWidget(self.ensure_agent_framework_button, 0, Qt.AlignmentFlag.AlignLeft)
-        entry_layout.addStretch()
-        self.project_docs.addTab(entry_page, "Agent 入口")
+        toolbar.addWidget(self.ensure_agent_framework_button)
+        layout.addLayout(toolbar)
+        self.project_docs = QStackedWidget()
+        self.log_view = ProjectLogView(self.views[2])
         self.summary_view = QTextBrowser()
         self.summary_view.setOpenExternalLinks(True)
-        self.project_docs.addTab(self.summary_view, "阶段总结")
-        prompt_page = QWidget()
-        prompt_layout = QVBoxLayout(prompt_page)
-        prompt_hint = QLabel("接手提示词是唯一日常入口；需求留空按 TASKS 顺序推进。草案先核对确认，下一步只在 TASKS 维护。")
-        prompt_hint.setWordWrap(True)
-        prompt_layout.addWidget(prompt_hint)
-        self.project_prompt_button = QPushButton("查看 / 复制 AI 提示词")
-        self.project_prompt_button.clicked.connect(self.show_project_prompt)
-        prompt_layout.addWidget(self.project_prompt_button, 0, Qt.AlignmentFlag.AlignLeft)
-        prompt_layout.addStretch()
-        self.project_docs.addTab(prompt_page, "AI 提示词")
+        for title, widget, relative in (
+                ("当前状态", self.views[0], self.document_paths[0]),
+                ("日志与交接", self.log_view, self.document_paths[2]),
+                ("Agent 任务", self.views[1], self.document_paths[1]),
+                ("项目上下文", self._context_editor_page(3, self.document_paths[3]), self.document_paths[3]),
+                ("长期记忆", self._context_editor_page(4, self.document_paths[4]), self.document_paths[4]),
+                ("阶段总结", self.summary_view, self.document_paths[2])):
+            self.agent_document_choice.addItem(title, relative)
+            self.project_docs.addWidget(widget)
+        self.agent_document_choice.currentIndexChanged.connect(self.project_docs.setCurrentIndex)
+        layout.addWidget(self.project_docs, 1)
+        self.documents.addTab(self.agent_page, "Agent 协作")
+
+    def show_project_skills(self):
+        project = self.selected()
+        if project and project["state"] == "active":
+            dialog = ProjectSkillsDialog(self, self.workspace(), project)
+            try:
+                dialog.exec()
+            finally:
+                dialog.deleteLater()
 
     def _context_editor_page(self, index, relative):
         page = QWidget()
@@ -910,6 +845,7 @@ class ProjectPage(QWidget):
         toolbar.addStretch()
         button = QPushButton("保存")
         button.clicked.connect(lambda: self.save_project_context(relative, self.views[index]))
+        self.project_context_save_buttons[relative] = button
         toolbar.addWidget(button)
         layout.addLayout(toolbar)
         layout.addWidget(self.views[index], 1)
@@ -917,15 +853,18 @@ class ProjectPage(QWidget):
 
     def save_project_context(self, relative, editor):
         item = self.selected()
-        if not item:
+        if not item or item.get("state") != "active" or editor.isReadOnly():
             return
         original = self.project_context_originals.get(relative, "")
+        workspace = self.workspace()
         text = editor.toPlainText()
         def saved(_result):
-            self.project_context_originals[relative] = text
+            if self.selected() and self.selected()["id"] == item["id"]:
+                self.project_context_originals[relative] = text
+                self.project_detail_cache.pop((str(workspace.root), item["id"]), None)
             QMessageBox.information(self, "已保存", "项目 Agent 上下文已保存。")
         self.submit("保存项目 Agent 上下文",
-                    lambda context: self.workspace().save_document(item["id"], relative, text, original, context),
+                    lambda context: workspace.save_document(item["id"], relative, text, original, context),
                     saved, persist_result=False)
 
     def ensure_agent_framework(self):
@@ -939,123 +878,138 @@ class ProjectPage(QWidget):
                     persist_result=False)
 
     def _build_materials_page(self):
-        project_material_page = QWidget()
-        self.project_material_page = project_material_page
-        material_layout = QVBoxLayout(project_material_page)
-        material_layout.setContentsMargins(16, 14, 16, 14)
-        material_layout.setSpacing(10)
-        material_hint = QLabel("这里管理你维护的项目资料。上传会将副本放入当前项目的“文档”目录，原文件不会移动或修改；同名文件不会覆盖。")
-        material_hint.setWordWrap(True)
-        material_layout.addWidget(material_hint)
-        material_toolbar = QHBoxLayout()
-        self.project_material_directory_label = QLabel("选择项目后查看项目资料目录。")
-        self.project_material_directory_label.setObjectName("Subtitle")
-        self.project_material_directory_label.setWordWrap(True)
-        material_toolbar.addWidget(self.project_material_directory_label, 1)
-        self.upload_project_material_button = QPushButton("上传文件")
-        self.upload_project_material_button.setProperty("primary", True)
-        self.upload_project_material_button.clicked.connect(self.upload_project_document)
-        material_toolbar.addWidget(self.upload_project_material_button)
-        self.refresh_project_material_button = QPushButton("刷新")
-        self.refresh_project_material_button.clicked.connect(self.refresh_project_documents)
-        material_toolbar.addWidget(self.refresh_project_material_button)
-        self.open_project_material_directory_button = QPushButton("打开资料目录")
-        self.open_project_material_directory_button.clicked.connect(self.open_project_documents_directory)
-        material_toolbar.addWidget(self.open_project_material_directory_button)
-        self.open_project_material_button = QPushButton("打开所选文件")
-        self.open_project_material_button.clicked.connect(self.open_selected_project_document)
-        material_toolbar.addWidget(self.open_project_material_button)
-        self.edit_project_material_button = QPushButton("在 Obsidian 中编辑")
-        self.edit_project_material_button.clicked.connect(self.open_selected_project_document)
-        material_toolbar.addWidget(self.edit_project_material_button)
-        material_layout.addLayout(material_toolbar)
-        material_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.project_material_list = QListWidget()
-        self.project_material_list.setObjectName("ProjectNotesList")
-        self.project_material_list.setMinimumWidth(220)
-        self.project_material_list.currentItemChanged.connect(self.preview_project_document)
-        self.project_material_list.itemDoubleClicked.connect(lambda _item: self.open_selected_project_document())
-        material_splitter.addWidget(self.project_material_list)
-        self.project_material_preview = QTextBrowser()
-        self.project_material_preview.setObjectName("ProjectMarkdownPreview")
-        self.project_material_preview.setOpenExternalLinks(False)
-        self.project_material_preview.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
-        material_splitter.addWidget(self.project_material_preview)
-        material_splitter.setStretchFactor(0, 1)
-        material_splitter.setStretchFactor(1, 3)
-        material_layout.addWidget(material_splitter, 1)
-        self.project_material_rows = []
-        self.project_material_directory = ""
-        self.project_material_preview_version = 0
-        self.documents.addTab(project_material_page, "资料")
+        self.project_material_page = QWidget()
+        layout = QVBoxLayout(self.project_material_page)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
 
-    def _build_notes_page(self):
-        notes_page = QWidget()
-        notes_layout = QVBoxLayout(notes_page)
-        notes_layout.setContentsMargins(18, 18, 18, 18)
-        notes_layout.setSpacing(12)
-        notes_hint = QLabel("笔记保存在当前项目的“笔记”目录，可在管家中新建和编辑，支持多行文字与 Markdown；也可在 Obsidian 中继续编写。")
-        notes_hint.setWordWrap(True)
-        notes_layout.addWidget(notes_hint)
-        self.notes_directory_label = QLabel("选择项目后打开它的笔记目录。")
-        self.notes_directory_label.setObjectName("Subtitle")
-        self.notes_directory_label.setWordWrap(True)
-        self.notes_directory_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        notes_toolbar = QHBoxLayout()
-        notes_toolbar.addWidget(self.notes_directory_label, 1)
-        self.refresh_notes_button = QPushButton("刷新列表")
-        self.refresh_notes_button.clicked.connect(self.refresh_notes)
-        notes_toolbar.addWidget(self.refresh_notes_button)
-        notes_layout.addLayout(notes_toolbar)
-        note_actions = FlowLayout()
+        filters = QHBoxLayout()
+        self.file_search = QLineEdit()
+        self.file_search.setPlaceholderText("搜索笔记与资料…")
+        self.file_search.textChanged.connect(self.filter_project_files)
+        filters.addWidget(self.file_search, 1)
+        self.file_kind = QComboBox()
+        for caption, kind in (("全部文件", ""), ("笔记", "笔记"), ("资料", "文档")):
+            self.file_kind.addItem(caption, kind)
+        self.file_kind.currentIndexChanged.connect(self.filter_project_files)
+        filters.addWidget(self.file_kind)
+        self.refresh_project_files_button = QPushButton("刷新")
+        self.refresh_project_files_button.clicked.connect(self.refresh_project_files)
+        filters.addWidget(self.refresh_project_files_button)
+        layout.addLayout(filters)
+
+        tools = FlowLayout()
+        self.upload_project_material_button = QPushButton("上传资料")
+        self.upload_project_material_button.clicked.connect(self.upload_project_document)
         self.new_note_button = QPushButton("新建笔记")
         self.new_note_button.clicked.connect(self.new_project_note)
-        note_actions.addWidget(self.new_note_button)
         self.inline_note_button = QPushButton("在管家中编辑")
         self.inline_note_button.clicked.connect(self.edit_project_note)
-        note_actions.addWidget(self.inline_note_button)
-        self.edit_note_button = QPushButton("在 Obsidian 中编辑")
-        self.edit_note_button.setProperty("primary", True)
-        self.edit_note_button.clicked.connect(self.open_selected_note)
-        note_actions.addWidget(self.edit_note_button)
-        notes_layout.addLayout(note_actions)
-        notes_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.notes_list = QListWidget()
-        self.notes_list.setObjectName("ProjectNotesList")
-        self.notes_list.setMinimumWidth(190)
-        self.notes_list.currentItemChanged.connect(self.preview_selected_note)
-        notes_splitter.addWidget(self.notes_list)
-        self.notes_preview = QTextBrowser()
-        self.notes_preview.setObjectName("ProjectMarkdownPreview")
-        self.notes_preview.setOpenExternalLinks(True)
-        self.notes_preview.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
-        notes_splitter.addWidget(self.notes_preview)
-        notes_splitter.setStretchFactor(0, 1)
-        notes_splitter.setStretchFactor(1, 3)
-        notes_layout.addWidget(notes_splitter, 1)
-        self.open_notes_directory_button = QPushButton("打开项目笔记目录")
-        self.open_notes_directory_button.clicked.connect(self.open_notes_directory)
-        notes_layout.addWidget(self.open_notes_directory_button, 0, Qt.AlignmentFlag.AlignLeft)
-        self.documents.insertTab(1, notes_page, "笔记")
+        self.open_project_file_button = QPushButton("打开所选文件")
+        self.open_project_file_button.clicked.connect(self.open_selected_project_file)
+        self.file_folders_button = QToolButton()
+        self.file_folders_button.setText("打开目录")
+        self.file_folders_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        folders = QMenu(self.file_folders_button)
+        folders.addAction("笔记目录", self.open_notes_directory)
+        folders.addAction("资料目录", self.open_project_documents_directory)
+        self.file_folders_button.setMenu(folders)
+        for button in (self.new_note_button, self.upload_project_material_button, self.inline_note_button,
+                       self.open_project_file_button, self.file_folders_button):
+            tools.addWidget(button)
+        layout.addLayout(tools)
 
-    def _build_milestones_page(self):
-        milestones_page = QWidget()
-        self.milestones_page = milestones_page
-        milestones_layout = QVBoxLayout(milestones_page)
-        milestones_layout.setContentsMargins(16, 14, 16, 14)
-        milestones_heading = QHBoxLayout()
-        milestones_heading.addWidget(QLabel("里程碑由你维护在项目 Markdown 文档中。"), 1)
-        self.create_milestones_button = QPushButton("创建空白里程碑文档")
-        self.create_milestones_button.clicked.connect(self.create_milestones_document)
-        milestones_heading.addWidget(self.create_milestones_button)
-        self.edit_milestones_button = QPushButton("在 Obsidian 中编辑")
-        self.edit_milestones_button.clicked.connect(self.open_in_obsidian)
-        milestones_heading.addWidget(self.edit_milestones_button)
-        milestones_layout.addLayout(milestones_heading)
-        self.milestones_view = QTextBrowser()
-        self.milestones_view.setOpenExternalLinks(True)
-        milestones_layout.addWidget(self.milestones_view, 1)
-        self.documents.addTab(milestones_page, "里程碑")
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.project_files = QListWidget()
+        self.project_files.setObjectName("ProjectNotesList")
+        self.project_files.setMinimumWidth(180)
+        self.project_files.currentItemChanged.connect(self.preview_project_file)
+        self.project_files.itemDoubleClicked.connect(lambda _item: self.open_selected_project_file())
+        splitter.addWidget(self.project_files)
+        self.project_file_preview = QTextBrowser()
+        self.project_file_preview.setObjectName("ProjectMarkdownPreview")
+        self.project_file_preview.setOpenExternalLinks(True)
+        splitter.addWidget(self.project_file_preview)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 3)
+        layout.addWidget(splitter, 1)
+        self.file_error = ""
+        self.documents.addTab(self.project_material_page, "笔记与资料")
+
+    def selected_project_file(self):
+        row = self.project_files.currentItem()
+        return row.data(Qt.ItemDataRole.UserRole) if row and not row.isHidden() else ""
+
+    def populate_project_files(self, entries, errors):
+        preferred = getattr(self, "preferred_note", "") or self.selected_project_file()
+        self.file_error = "；".join(error for error in errors if error)
+        self.project_files.blockSignals(True)
+        self.project_files.clear()
+        preferred_row = None
+        for entry in entries:
+            relative = entry["relative"]
+            row = QListWidgetItem(entry["name"])
+            row.setData(Qt.ItemDataRole.UserRole, relative)
+            row.setToolTip(relative)
+            self.project_files.addItem(row)
+            if relative == preferred:
+                preferred_row = row
+        self.project_files.blockSignals(False)
+        if preferred_row:
+            self.preferred_note = ""
+            self.project_files.setCurrentItem(preferred_row)
+        self.filter_project_files()
+
+    def filter_project_files(self, *_):
+        if not hasattr(self, "project_files"):
+            return
+        kind = self.file_kind.currentData()
+        query = self.file_search.text().strip().casefold()
+        first = None
+        for index in range(self.project_files.count()):
+            row = self.project_files.item(index)
+            relative = row.data(Qt.ItemDataRole.UserRole)
+            visible = (not kind or relative.startswith(kind + "/")) and query in relative.casefold()
+            row.setHidden(not visible)
+            if visible and first is None:
+                first = row
+        if not self.selected_project_file():
+            self.project_files.setCurrentItem(first)
+        if not first:
+            self.project_file_preview.setPlainText(self.file_error or "没有符合条件的笔记或资料。")
+        self.update_selection_actions()
+
+    def refresh_project_files(self):
+        if self.selected():
+            self.selection_changed()
+            self.project_detail_timer.stop()
+            self._start_pending_project_details()
+
+    def preview_project_file(self, current, _previous=None):
+        self.file_preview_version += 1
+        version = self.file_preview_version
+        self.update_selection_actions()
+        project = self.selected()
+        if not project or not current or getattr(self, "note_editor_open", False):
+            return
+        relative = current.data(Qt.ItemDataRole.UserRole)
+        workspace = self.workspace()
+        is_note = relative.startswith("笔记/")
+        read = workspace.note_document if is_note else workspace.project_document
+        self.project_file_preview.setPlainText("正在读取预览…")
+
+        def show(report):
+            if self.closed or version != self.file_preview_version or self.selected_project_file() != relative:
+                return
+            if is_note or report.get("markdown"):
+                parent = str(Path(report["path"]).parent) + os.sep
+                self.project_file_preview.document().setBaseUrl(QUrl.fromLocalFile(parent))
+                self.project_file_preview.setMarkdown(markdown_preserving_linebreaks(report["text"]))
+            else:
+                self.project_file_preview.setPlainText(report["text"])
+
+        self.window.submit(None, "预览项目文件", lambda _context: read(project["id"], relative),
+                           show, persist_result=False)
 
     def open_project_document(self, relative):
         project = self.selected()
@@ -1077,56 +1031,6 @@ class ProjectPage(QWidget):
         item = self.selected()
         if item and item.get("state") not in {"archived", "unknown"}:
             ProjectPromptDialog(self, item).exec()
-
-    def populate_project_documents(self, report):
-        self.project_material_rows = report.get("documents", [])
-        self.project_material_directory = report.get("directory", "")
-        self.project_material_directory_label.setText(self.project_material_directory or "项目资料目录尚未建立。")
-        self.project_material_list.blockSignals(True)
-        self.project_material_list.clear()
-        for document in self.project_material_rows:
-            size = document.get("size", 0)
-            size_text = f"{size / 1024:.1f} KB" if size < 1024 * 1024 else f"{size / (1024 * 1024):.1f} MB"
-            row = QListWidgetItem(f'{document["name"]}  ·  {size_text}')
-            row.setData(Qt.ItemDataRole.UserRole, document["relative"])
-            row.setToolTip(document["relative"] + "\n修改时间：" + document.get("modified", "未知"))
-            self.project_material_list.addItem(row)
-        self.project_material_list.blockSignals(False)
-        self.project_material_preview.setPlainText(
-            f"共 {len(self.project_material_rows)} 个项目资料。选择文件可预览；双击或使用上方按钮打开。"
-            if self.project_material_rows else
-            "这里是你维护的项目资料区。上传的文件会复制到项目的“文档”目录，原文件不会移动。"
-        )
-        self.update_selection_actions()
-
-    def refresh_project_documents(self):
-        if self.selected():
-            self.selection_changed()
-
-    def preview_project_document(self, current, _previous=None):
-        project = self.selected()
-        relative = current.data(Qt.ItemDataRole.UserRole) if current else None
-        self.project_material_preview_version += 1
-        version = self.project_material_preview_version
-        if not project or not relative:
-            return
-        workspace = self.workspace()
-        def show(report):
-            if self.closed or version != self.project_material_preview_version:
-                return
-            if not isinstance(report, dict):
-                self.project_material_preview.setPlainText("预览失败；可尝试打开原文件。")
-                return
-            path = Path(report["path"])
-            if report.get("markdown"):
-                self.project_material_preview.document().setBaseUrl(QUrl.fromLocalFile(str(path.parent) + os.sep))
-                self.project_material_preview.setMarkdown(report["text"])
-            else:
-                self.project_material_preview.setPlainText(report["text"])
-            self.open_project_material_button.setEnabled(True)
-            self.edit_project_material_button.setEnabled(path.suffix.lower() == ".md")
-        self.window.submit(None, "预览项目资料", lambda context: workspace.project_document(project["id"], relative),
-                           show, persist_result=False)
 
     def upload_project_document(self):
         project = self.selected()
@@ -1177,7 +1081,9 @@ class ProjectPage(QWidget):
 
     def set_milestone_status(self, milestone, completed, expected_text):
         project = self.selected()
-        if not project or project.get("state") == "archived" or not milestone.get("status_editable"):
+        document = self.milestones_document
+        if (not project or project.get("state") != "active" or not milestone.get("status_editable")
+                or not document or document.get("text") != expected_text):
             return False
         workspace = self.workspace()
         identity = project["id"]
@@ -1201,7 +1107,10 @@ class ProjectPage(QWidget):
         if root:
             self.project_detail_cache.pop((str(root.resolve()), identity), None)
         if self.selected() and self.selected()["id"] == identity:
-            self.selection_changed()
+            if state == "success":
+                self.refresh()
+            else:
+                self.selection_changed()
 
     def open_project_documents_directory(self):
         project = self.selected()
@@ -1216,16 +1125,14 @@ class ProjectPage(QWidget):
                     lambda context: workspace.ensure_project_documents_directory(project["id"], context), opened,
                     persist_result=False)
 
-    def open_selected_project_document(self):
-        row = self.project_material_list.currentItem()
-        if row:
-            self.open_project_document(row.data(Qt.ItemDataRole.UserRole))
+    def open_selected_project_file(self):
+        relative = self.selected_project_file()
+        if relative:
+            self.open_project_document(relative)
 
     def show_project_activity(self):
-        if self.project_docs.indexOf(self.log_view) < 0:
-            return
-        self.documents.setCurrentWidget(self.project_docs)
-        self.project_docs.setCurrentWidget(self.log_view)
+        self.documents.setCurrentWidget(self.agent_page)
+        self.agent_document_choice.setCurrentIndex(self.project_docs.indexOf(self.log_view))
 
     def update_project_task_backup_status(self, status):
         if not hasattr(self, "project_task_backup_label"):
@@ -1268,7 +1175,7 @@ class ProjectPage(QWidget):
         if tasks is None:
             tasks = self.linked_project_tasks(project)
         self.update_project_task_backup_status(backup_status)
-        for source, task_list in self.task_lists.items():
+        for task_list in self.task_lists.values():
             task_list.blockSignals(True)
             task_list.clear()
             pending = [task for task in tasks if not task.get("done", task["status"] == "done")]
@@ -1290,7 +1197,6 @@ class ProjectPage(QWidget):
                 for task in group:
                     self._append_project_task_row(task_list, task, project, can_edit)
             task_list.blockSignals(False)
-            self.task_edit_buttons[source].setEnabled(False)
 
     def _append_project_task_row(self, task_list, task, project, can_edit):
         status = "done" if task.get("done") else task["status"]
@@ -1327,7 +1233,10 @@ class ProjectPage(QWidget):
 
         title_label = QLabel(task.get("title", "（无标题）"))
         title_label.setObjectName("ProjectTaskItemTitle")
+        title_label.setTextFormat(Qt.TextFormat.PlainText)
         title_label.setWordWrap(False)
+        title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        title_label.setToolTip(task["title"])
         info_layout.addWidget(title_label)
 
         state_label_str = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(status, status)
@@ -1343,7 +1252,7 @@ class ProjectPage(QWidget):
         status_btn.setProperty("taskStatus", status)
         status_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         status_btn.setCursor(Qt.CursorShape.PointingHandCursor if can_edit else Qt.CursorShape.ArrowCursor)
-        status_btn.setEnabled(can_edit and not self.saving)
+        status_btn.setEnabled(can_edit)
 
         status_display = "已完成" if status == "done" else "进行中" if status == "active" else "未开始"
         status_btn.setText(status_display)
@@ -1367,9 +1276,14 @@ class ProjectPage(QWidget):
                 act.setIcon(nav_icon(ic_num, ic_col))
                 act.triggered.connect(lambda _checked=False, v=val, tsk=dict(task): self.set_shared_task_status(tsk, v))
 
+            if not is_repeat and status != "done":
+                today_action = menu.addAction("加入今日")
+                today_action.setEnabled(task.get("due_date") != date.today().isoformat())
+                today_action.triggered.connect(lambda _checked=False: self.schedule_task_today(task))
             menu.addSeparator()
-            act_detail = menu.addAction("编辑状态及备注...")
-            act_detail.triggered.connect(lambda _checked=False, tsk=dict(task): self.open_shared_task_status_dialog(tsk))
+            menu.addAction("编辑任务…", lambda: self.edit_shared_task(task))
+            menu.addAction("编辑状态及备注…", lambda: self.open_shared_task_status_dialog(task))
+            menu.addAction("删除任务…", lambda: self.delete_shared_task(task))
 
             status_btn.setMenu(menu)
             status_btn.pressed.connect(lambda: task_list.setCurrentItem(item))
@@ -1395,32 +1309,13 @@ class ProjectPage(QWidget):
         if self.saving:
             return
         project = self.selected()
-        if not project or project.get("state") != "active":
+        if not self.task_matches_selection(task, project) or project.get("state") != "active":
             return
         current_status = "done" if task.get("done") else task.get("status")
         if new_status == current_status:
             return
-        self.saving = True
-        workspace = self.workspace()
-        def operation(context):
-            context.checkpoint()
-            result = ActionCenter(self.window.store).set_project_task_status(
-                task["id"], new_status, expected=task, day=task.get("occurrence_day"))
-            backup = self._write_project_task_backup(task["project_id"], context, workspace)
-            return result, backup
-        def saved(outcome):
-            _result, backup = outcome
-            selected = self.selected()
-            if selected and selected.get("id") == task["project_id"]:
-                self.update_project_task_backup_status(backup)
-            self.refresh_project_task_views()
-        identity = self.window.submit(None, "编辑项目任务状态", operation, saved, persist_result=False)
-        def released(finished, *_):
-            if finished != identity:
-                return
-            self.window.task_completed.disconnect(released)
-            self.saving = False
-        self.window.task_completed.connect(released)
+        self.mutate_project_task(project, "编辑项目任务状态", lambda center: center.set_project_task_status(
+            task["id"], new_status, expected=task, day=task.get("occurrence_day")))
 
     def open_shared_task_status_dialog(self, task):
         project = self.selected()
@@ -1435,10 +1330,12 @@ class ProjectPage(QWidget):
         row = self.task_lists["tasks"].currentItem()
         task = row.data(Qt.ItemDataRole.UserRole) if row else None
         project, root = self.selected(), self.root()
-        if (not task or not project or not root or task.get("project_id") != project["id"]
-                or not task.get("project_root") or Path(task["project_root"]).resolve() != root.resolve()):
-            return None
-        return task
+        return task if self.task_matches_selection(task, project, root) else None
+
+    def task_matches_selection(self, task, project, root=None):
+        root = root or self.root()
+        return bool(task and project and root and task.get("project_id") == project["id"]
+                    and task.get("project_root") and Path(task["project_root"]).resolve() == root.resolve())
 
     def edit_shared_task_status(self):
         task = self.selected_shared_task()
@@ -1474,10 +1371,10 @@ class ProjectPage(QWidget):
                 on_released()
         self.window.task_completed.connect(released)
 
-    def delete_shared_task(self):
-        task = self.selected_shared_task()
+    def delete_shared_task(self, task=None):
+        task = task or self.selected_shared_task()
         project = self.selected()
-        if not task or not project or project.get("state") == "archived":
+        if not self.task_matches_selection(task, project) or project.get("state") != "active":
             return
         if QMessageBox.question(self, "删除任务", f"删除“{task['title']}”？\n删除记录会保留；旧任务文档作为历史资料保留原样。") != QMessageBox.StandardButton.Yes:
             return
@@ -1497,12 +1394,10 @@ class ProjectPage(QWidget):
                 QMessageBox.warning(self, "任务已删除", report["warning"])
         self.window.submit(None, "删除项目任务", operation, saved, persist_result=False)
 
-    def edit_shared_task(self):
+    def edit_shared_task(self, task=None):
         project = self.selected()
-        if not project or project.get("state") != "active":
-            return
-        task = self.selected_shared_task()
-        if not task or not task.get("id"):
+        task = task or self.selected_shared_task()
+        if not self.task_matches_selection(task, project) or project.get("state") != "active":
             return
         if is_personal_action(task):
             from .action_page import ItemEditor, ItemDialog
@@ -1519,6 +1414,9 @@ class ProjectPage(QWidget):
             dialog.exec()
             self.refresh_project_task_views()
             return
+        self.open_project_task_dialog(task)
+
+    def open_project_task_dialog(self, task):
         due_date = date.fromisoformat(task["due_date"]) if task.get("due_date") else None
         dialog = UnifiedTaskDialog(self.window, kind=task.get("kind", "task"), due_date=due_date,
                                    project_id=task.get("project_id", ""), title=task.get("title", ""), record=task)
@@ -1531,9 +1429,7 @@ class ProjectPage(QWidget):
             return
         values = dialog.values()
         project = self.selected()
-        if not project:
-            dialog.saving = False
-            dialog.setEnabled(True)
+        if not task and (not project or project.get("state") != "active"):
             return
         project_identity = task["project_id"] if task else project["id"]
         dialog.saving = True
@@ -1542,8 +1438,13 @@ class ProjectPage(QWidget):
         workspace = self.workspace()
         def operation(context):
             context.checkpoint()
+            workspace.require_active_project(project_identity)
+            if task and task["project_root"] != str(workspace.root):
+                raise UserError("项目工作区已变化，请关闭编辑器后重新打开。")
             result = ActionCenter(self.window.store).save_project_task(
-                values, task["id"] if task else None, expected=task)
+                {**values, "project_id": project_identity, "project_root": str(workspace.root),
+                 "scheduled_time": task.get("scheduled_time", "") if task else ""},
+                task["id"] if task else None, expected=task)
             backup = self._write_project_task_backup(project_identity, context, workspace)
             return result, backup
         def saved(outcome):
@@ -1572,16 +1473,52 @@ class ProjectPage(QWidget):
     def on_project_tab_changed(self, index):
         self.update_selection_actions()
 
-    def render_shared_project_tasks(self, view, project):
-        tasks = self.linked_project_tasks(project)
-        lines = ["关联个人行动与计划与待办共用记录，日期和完成状态不需重复维护。",
-                 "项目文档任务留在项目管理，不自动进入个人收集箱。", ""]
-        lines.append(f"## 任务（{len(tasks)}）")
-        for task in tasks:
-            mark = "x" if task.get("done") or task["status"] == "done" else " "
-            state = {"planned": "未开始", "active": "进行中", "done": "已完成"}.get(task["status"], task["status"])
-            lines.append(f"- [{mark}] {task['title']} · {state} · {task.get('due_date') or '待排期'}")
-        view.setPlainText("\n".join(lines))
+    def quick_create_task(self):
+        title = self.quick_task.text().strip()
+        project = self.selected()
+        if not title or not project or project.get("state") != "active" or self.saving:
+            return
+        workspace = self.workspace()
+        values = {"title": title, "project_id": project["id"], "project_root": str(workspace.root)}
+        def saved():
+            if self.quick_task.text().strip() == title:
+                self.quick_task.clear()
+        self.mutate_project_task(project, "添加项目任务", lambda center: center.save_project_task(values), saved)
+
+    def schedule_task_today(self, task):
+        project = self.selected()
+        if not self.task_matches_selection(task, project) or project.get("state") != "active" or self.saving:
+            return
+        self.mutate_project_task(project, "安排项目任务到今天",
+                                 lambda center: center.schedule_project_task_today(task))
+
+    def mutate_project_task(self, project, title, mutation, on_saved=None):
+        workspace = self.workspace()
+        identity = project["id"]
+        self.saving = True
+        def operation(context):
+            context.checkpoint()
+            workspace.require_active_project(identity)
+            center = ActionCenter(self.window.store)
+            mutation(center)
+            return center.sync_project_task_backup(workspace, identity, context)
+        def saved(backup):
+            if self.selected() and self.selected()["id"] == identity:
+                self.update_project_task_backup_status(backup)
+            self.project_detail_cache.pop((str(workspace.root), identity), None)
+            if on_saved:
+                on_saved()
+            self.refresh_project_task_views()
+        job = self.window.submit(None, title, operation, saved, persist_result=False)
+        if not job:
+            self.saving = False
+            return
+
+        def released(finished, *_):
+            if finished == job:
+                self.window.task_completed.disconnect(released)
+                self.saving = False
+        self.window.task_completed.connect(released)
 
     def create_shared_task(self):
         project = self.selected()
@@ -1595,43 +1532,22 @@ class ProjectPage(QWidget):
         dialog.save_handler = lambda: self.save_shared_task_dialog(dialog)
         dialog.exec()
 
+    def overview_task(self, identity):
+        task = self.overview_tasks.get(identity)
+        return task if self.task_matches_selection(task, self.selected()) else None
+
+    def edit_overview_task(self, identity):
+        task = self.overview_task(identity)
+        if task:
+            self.edit_shared_task(task)
+
+    def change_overview_task(self, identity, status):
+        task = self.overview_task(identity)
+        if task:
+            self.set_shared_task_status(task, status)
+
     def toggle_shared_task(self, identity, done):
-        status = "done" if done else "planned"
-        def saved(outcome):
-            _result, backup = outcome
-            if backup is not None:
-                selected = self.selected()
-                if selected and selected.get("id") == project["id"]:
-                    self.update_project_task_backup_status(backup)
-            self.refresh()
-            self.window.today_page.refresh()
-            self.window.planning_page.refresh()
-        task = self.window.service.planned_task(identity)
-        project, root = self.selected(), self.root()
-        if (not task or not project or project.get("state") != "active" or not root
-                or task.get("project_id") != project["id"] or not task.get("project_root")
-                or Path(task["project_root"]).resolve() != root.resolve()):
-            return
-        workspace = self.workspace()
-        def update(context):
-            context.checkpoint()
-            if task and is_personal_action(task):
-                center = ActionCenter(self.window.store)
-                row = next((row for row in center.actions() if row["id"] == identity), None)
-                return center.complete(identity, done, row["occurrence_day"] if row else None), None
-            center = ActionCenter(self.window.store)
-            result = center.set_project_task_status(identity, status, expected=task)
-            backup = self._write_project_task_backup(project["id"], context, workspace)
-            return result, backup
-        submitted = self.window.submit(None, "更新项目任务状态", update,
-                                       saved, persist_result=False)
-        def released(finished, state):
-            if finished != submitted:
-                return
-            self.window.task_completed.disconnect(released)
-            if state != "success":
-                self.refresh_project_task_views()
-        self.window.task_completed.connect(released)
+        self.change_overview_task(identity, "done" if done else "planned")
 
     def linked_project_tasks(self, project, *, root=None):
         """Project context and the personal center display the same action identities."""
@@ -1735,7 +1651,6 @@ class ProjectPage(QWidget):
             self.project_rows = []
             self.render()
             self.project_name.setText("先选择项目工作区")
-            self.description_label.setText("选择项目后，可在这里编写项目介绍。")
             self.message.setText("当前数据位置：" + str(self.window.store.root) + " · 尚未选择工作区，原有项目文件不会被删除。")
             return
         if self.owner() and self.window.is_busy(self.owner().id):
@@ -1773,8 +1688,28 @@ class ProjectPage(QWidget):
             workspace = workspace.read_snapshot()
             report = workspace.list_projects(context)
             milestone_progress = {}
+            pending = {}
+            next_tasks = {}
+            for task in self.window.store.planned_tasks(project_root=str(workspace.root)):
+                if task["status"] != "done":
+                    identity = task.get("project_id")
+                    pending[identity] = pending.get(identity, 0) + 1
+                    previous = next_tasks.get(identity)
+                    if previous is None or (previous["status"] != "active" and task["status"] == "active"):
+                        next_tasks[identity] = task
             for project in report["projects"]:
                 context.checkpoint()
+                identity = project["id"]
+                project["pending_tasks"] = pending.get(identity, 0)
+                project["next_task"] = next_tasks.get(identity, {}).get("title", "")
+                if project["state"] == "active":
+                    try:
+                        status = workspace.document(identity, "agent/STATUS.md")
+                        phase = project_context(status["text"], project["state"])["phase"]
+                        if phase != "进行中":
+                            project["phase"] = phase
+                    except (OSError, UserError):
+                        pass
                 try:
                     document = workspace.milestones_document(project["id"])
                     milestones = milestone_rows(document["text"]) if document.get("exists") else []
@@ -1830,11 +1765,15 @@ class ProjectPage(QWidget):
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.rows))
         for row, item in enumerate(self.rows):
-            state_label = ("已归档" if item["state"] == "archived" else
-                           "状态待检查" if item["state"] == "unknown" else "进行中")
+            state_label = STATES.get(item["state"], "状态待检查")
+            if item["state"] == "active":
+                state_label = item.get("phase") or f"{item.get('pending_tasks', 0)} 项待办"
+            tip = [item["name"], item["id"] + " · " + state_label, item.get("error") or item["directory"]]
+            if item["state"] == "active" and item.get("next_task"):
+                tip.insert(2, "下一项：" + item["next_task"])
             for column, value in enumerate((item["id"], item["name"], state_label)):
                 cell = QTableWidgetItem(value)
-                cell.setToolTip(item["name"] + "\n" + item["id"] + " · " + state_label + "\n" + (item.get("error") or item["directory"]))
+                cell.setToolTip("\n".join(tip))
                 cell.setData(ROW_DATA, {**item, "position": row, "state_label": state_label})
                 self.table.setItem(row, column, cell)
         if self.rows:
@@ -1856,45 +1795,33 @@ class ProjectPage(QWidget):
             "此项目已归档，当前为只读浏览。要编辑信息、新建任务或添加资料，请点击“重新启用”。"
             if archived else "项目状态待检查，请检查项目目录与 STATUS.md 后刷新。")
         self.project_prompt_button.setEnabled(enabled and not archived and state_valid)
-        if hasattr(self, "ensure_agent_framework_button"):
-            self.ensure_agent_framework_button.setEnabled(enabled and not archived and state_valid)
-        for context_view in getattr(self, "views", [])[3:5]:
-            context_view.setReadOnly(not (enabled and not archived and state_valid))
+        self.ensure_agent_framework_button.setEnabled(enabled and item.get("state") == "active")
+        self.skills_button.setEnabled(enabled and item.get("state") == "active")
+        for relative, context_view in zip(self.document_paths[3:], self.views[3:]):
+            writable = enabled and item.get("state") == "active" and relative in self.project_context_originals
+            context_view.setReadOnly(not writable)
+            self.project_context_save_buttons[relative].setEnabled(writable)
         current_tab = self.documents.currentWidget()
-        has_obsidian_document = any(
-            current_tab is page for page in (self.overview, self.task_page, self.milestones_page, self.project_docs)
-        ) and not (current_tab is self.project_docs and self.project_docs.currentIndex() == 3)
+        has_obsidian_document = current_tab in (self.overview, self.task_page, self.agent_page)
+        if current_tab is self.project_material_page:
+            has_obsidian_document = self.selected_project_file().lower().endswith(".md")
         if item and current_tab is self.task_page and item.get("vault_scope") == "documents":
             has_obsidian_document = has_obsidian_document and "任务" in item.get("vault_subdirs", [])
         self.obsidian_button.setEnabled(enabled and has_obsidian_document)
         self.obsidian_button.setText("在 Obsidian 中编辑")
         self.obsidian_button.setToolTip("打开当前标签对应的项目原文；任务标签打开任务索引")
-        for source in self.task_lists:
-            self.task_add_buttons[source].setEnabled(enabled and not archived)
-            task = self.selected_shared_task()
-            mutable = enabled and not archived and bool(task and task.get("id"))
-            self.task_edit_buttons[source].setEnabled(mutable)
-            self.task_status_buttons[source].setEnabled(mutable)
-            self.task_delete_buttons[source].setEnabled(mutable)
-        self.task_add_buttons["tasks"].setEnabled(enabled and not archived)
+        self.task_add_button.setEnabled(enabled and item.get("state") == "active")
+        self.quick_task.setEnabled(enabled and item.get("state") == "active")
         self.refresh_project_task_backup_button.setEnabled(enabled and not archived)
-        self.open_notes_directory_button.setEnabled(enabled)
-        self.refresh_notes_button.setEnabled(enabled)
-        self.new_note_button.setEnabled(enabled and not archived)
-        self.inline_note_button.setEnabled(enabled and not archived and self.notes_list.currentItem() is not None)
-        self.edit_note_button.setEnabled(enabled and self.documents.currentIndex() == 1 and self.notes_list.currentItem() is not None)
-        uploading_documents = bool(self.project_document_upload_jobs)
-        self.upload_project_material_button.setEnabled(enabled and not archived and not uploading_documents)
-        if self.overview.upload_document_button:
-            self.overview.upload_document_button.setEnabled(enabled and not archived and not uploading_documents)
-        self.refresh_project_material_button.setEnabled(enabled)
-        self.open_project_material_directory_button.setEnabled(enabled and not archived)
-        has_material = bool(self.project_material_list.currentItem()) and enabled
-        self.open_project_material_button.setEnabled(has_material)
-        selected_relative = self.project_material_list.currentItem().data(Qt.ItemDataRole.UserRole) if has_material else ""
-        self.edit_project_material_button.setEnabled(bool(selected_relative and selected_relative.lower().endswith(".md")))
-        self.create_milestones_button.setEnabled(enabled and not archived and not self.milestones_document_exists)
-        self.edit_milestones_button.setEnabled(enabled and self.milestones_document_exists)
+        mutable = enabled and not archived and state_valid
+        self.refresh_project_files_button.setEnabled(enabled)
+        self.file_folders_button.setEnabled(enabled)
+        self.new_note_button.setEnabled(mutable)
+        relative = self.selected_project_file()
+        self.inline_note_button.setEnabled(mutable and relative.startswith("笔记/"))
+        self.open_project_file_button.setEnabled(enabled and bool(relative))
+        self.open_project_file_button.setText("在 Obsidian 中编辑" if relative.lower().endswith(".md") else "打开所选文件")
+        self.upload_project_material_button.setEnabled(mutable and not self.project_document_upload_jobs)
         self.open_project_button.setEnabled(enabled)
         self.archive_button.setEnabled(enabled and state_valid)
         self.archive_button.setText("重新启用" if archived else "归档项目")
@@ -1904,16 +1831,10 @@ class ProjectPage(QWidget):
         self.delete_project_action.setEnabled(enabled and state_valid and archived)
         self.delete_project_action.setVisible(archived)
         self.project_more_button.setEnabled(enabled)
-        self.project_details_button.setEnabled(enabled)
         self.archive_button.setToolTip(
             "只有有效的项目 STATUS.md 才能归档或重新启用。" +
             ("\n" + str(item.get("error", "请修复项目目录或登记路径后刷新。"))
              if item and not state_valid else "")
-        )
-        self.delete_project_button.setEnabled(enabled and state_valid and archived)
-        self.delete_project_button.setToolTip(
-            "仅允许删除已归档项目；点击后还需准确输入项目名称确认。" if state_valid else
-            "项目状态待检查，修复项目目录或登记路径后再操作。"
         )
 
     def selection_changed(self):
@@ -1934,25 +1855,21 @@ class ProjectPage(QWidget):
             self.project_detail_cache[cache_key] = copy.deepcopy(cached_report)
         if cached_report is None:
             self.status_text, self.task_text = "", ""
+            self.overview_tasks = {}
             self.document_errors = {}
-            self.milestones_document_exists = False
-            self.milestones_view.setPlainText("读取中…" if item else "选择项目后查看其里程碑文档。")
+            self.milestones_document = None
             self.project_details = {}
+            self.project_context_originals.clear()
         self.update_selection_actions()
         self.document_version += 1
         version = self.document_version
-        self.note_preview_version += 1
-        self.project_material_preview_version += 1
-        self.notes_project_id = item["id"] if item else ""
-        self.notes_directory_label.setText(str(Path(item["directory"]) / "笔记") if item else "选择项目后打开它的笔记目录。")
+        self.file_preview_version += 1
         if cached_report is None:
-            self.notes_list.clear()
-            self.notes_preview.setPlainText("选择左侧笔记进行预览。" if item else "选择项目后查看笔记。")
-            self.project_material_list.clear()
-            self.project_material_rows = []
-            self.project_material_directory = ""
-            self.project_material_directory_label.setText(str(Path(item["directory"]) / "文档") if item else "选择项目后查看项目资料目录。")
-            self.project_material_preview.setPlainText("选择项目后查看项目资料。" if item else "选择左侧项目查看资料。")
+            self.project_files.clear()
+            self.project_file_preview.setPlainText("正在读取项目文件…" if item else "请先选择项目。")
+            self.overview.set_data(
+                {"checklist": {"tasks": [], "total": 0, "done": 0, "in_progress": 0, "pending": 0}},
+                {}, {}, [])
             for view in self.views:
                 view.setPlainText("选择项目查看管理资料。" if not item else "读取中…")
             self.project_name.setText(item["name"] if item else "选择一个项目")
@@ -1960,26 +1877,14 @@ class ProjectPage(QWidget):
                            "状态待检查" if item and item["state"] == "unknown" else "进行中")
             self.project_identity.setText(item["id"] + " · " + state_label if item else "从左侧选择，或新建项目")
             self.project_meta.clear()
-            for value in self.hero_info_values.values():
-                value.setText("读取中…" if item else "—")
+            self.project_meta.hide()
             self.hero.set_cover("")
-            self.description_label.setText((item.get("description", "").strip() or "尚未编写项目介绍。点击“编辑项目信息”，补充项目背景、目标或说明。") if item else "选择项目后，可在这里编写项目介绍。")
-            for metric in self.metrics:
-                metric.value.setText("—")
-                metric.note.setText("读取中…" if item else "请选择项目")
             self.hero.fit()
         if not item:
             self.status_text, self.task_text = "", ""
             for task_list in self.task_lists.values():
                 task_list.clear()
             self.summary_view.clear()
-            self.overview.set_data(
-                {"checklist": {"tasks": [], "total": 0, "done": 0, "in_progress": 0,
-                               "pending": 0, "overdue": 0, "progress": 0},
-                 "recent": "请选择项目查看动态。"},
-                {}, {}, [], [], False,
-            )
-            self.milestones_view.setPlainText("选择项目后查看其里程碑文档。")
             return
         root, identity = self.root(), item["id"]
         record_use = item.get("state") != "archived" and identity != self.last_used_project_id
@@ -1999,17 +1904,9 @@ class ProjectPage(QWidget):
             while len(self.project_detail_cache) > 6:
                 self.project_detail_cache.pop(next(iter(self.project_detail_cache)))
             self.project_name.setText(item["name"])
-            self.description_label.setText(item.get("description", "").strip() or "尚未编写项目介绍。点击“编辑项目信息”，补充项目背景、目标或说明。")
             self.document_errors = {i: d["error"] for i, d in enumerate(report["documents"]) if d.get("error")}
             milestone_doc = report["milestones"]
-            self.milestones_document_exists = bool(milestone_doc.get("exists"))
-            self.milestones_view.document().setBaseUrl(QUrl.fromLocalFile(str(Path(milestone_doc["path"]).parent) + os.sep))
-            if milestone_doc.get("error"):
-                self.milestones_view.setPlainText("里程碑文档读取失败：" + milestone_doc["error"])
-            elif self.milestones_document_exists:
-                self.milestones_view.setMarkdown(milestone_doc["text"])
-            else:
-                self.milestones_view.setPlainText("还没有里程碑文档。点击“创建空白里程碑文档”后，可在 Obsidian 中自行编写。")
+            self.milestones_document = milestone_doc
             self.status_text, self.task_text = report["documents"][0]["text"], report["documents"][1]["text"]
             self.project_details = report["details"]
             if 0 in self.document_errors:
@@ -2020,13 +1917,14 @@ class ProjectPage(QWidget):
                     if project["id"] == identity:
                         project["last_used_at"] = report["used_at"]
                         break
-            self.populate_project_documents(report["project_documents"])
-            if report.get("project_documents_error"):
-                self.project_material_preview.setPlainText("读取项目资料目录失败：" + report["project_documents_error"])
-            self.populate_notes(report["notes"], report.get("notes_error", ""))
+            material_rows = sorted([*report["notes"], *report["project_documents"].get("documents", [])],
+                                   key=lambda entry: (entry.get("modified", ""), entry["name"].casefold()),
+                                   reverse=True)
+            self.populate_project_files(material_rows, (report.get("notes_error"), report.get("project_documents_error")))
             blocks = report["summaries"]
             self.summary_view.setMarkdown("\n\n---\n\n".join(reversed(blocks)) if blocks else "还没有阶段总结。可在 Obsidian 中打开 HANDOFF.md 并自行补充。")
             snapshot = report["snapshot"]
+            self.overview_tasks = {task["id"]: task for task in report["linked_tasks"]}
             self.populate_shared_project_task_lists(item, tasks=report["linked_tasks"],
                                                     backup_status=report.get("project_task_backup"))
             phase = self.project_details["phase"]
@@ -2036,45 +1934,17 @@ class ProjectPage(QWidget):
             project_info = item.get("project_info", {})
             if not isinstance(project_info, dict):
                 project_info = {}
-            date_range = " – ".join(str(value or "未设置") for value in
-                                    (project_info.get("start_date", ""), project_info.get("end_date", "")))
-            member_values = project_info.get("members", [])
-            if not isinstance(member_values, list):
-                member_values = []
-            members = "、".join(str(name) for name in member_values if isinstance(name, str))
-            tag_values = project_info.get("tags", [])
-            if not isinstance(tag_values, list):
-                tag_values = []
-            tags = "  ·  ".join("#" + str(tag) for tag in tag_values if isinstance(tag, str) and tag)
-            facts = {"phase": phase or "待明确", "owner": project_info.get("owner") or "未设置",
-                     "period": date_range if project_info.get("start_date") or project_info.get("end_date") else "未设置",
-                     "priority": {"high": "高", "medium": "中", "low": "低"}.get(project_info.get("priority", ""), "未设置")}
-            for key, value in facts.items():
-                self.hero_info_values[key].setText(value)
-                self.hero_info_values[key].setToolTip(value)
-            repository = project_info.get("repository", "")
-            self.project_meta.setText("  ·  ".join(part for part in (("成员：" + members) if members else "", tags,
-                                                                     ("仓库：" + repository) if repository else "",
-                                                                     "最近更新 " + snapshot["updated"]) if part))
             self.hero.set_cover(project_info.get("cover_image", ""))
-            if report["errors"]:
-                self.project_meta.setText("部分资料需要检查：" + "；".join(report["errors"]))
-            checklist = snapshot["checklist"]
-            values = (phase, f'{checklist["done"]} / {checklist["total"]}' if checklist["total"] else "任务入口",
-                f'{snapshot["logs"]} 条')
-            notes = ("可自定义阶段", "清单完成 / 总数" if checklist["total"] else "查看任务原记录",
-                "日期日志，保留原文")
-            for metric, value, note in zip(self.metrics, values, notes):
-                metric.value.setText(value[:7] + "…" if metric is self.metrics[0] and len(value) > 7 else value)
-                metric.value.setToolTip(value)
-                metric.note.setText(note)
+            self.project_meta.setText("部分资料需要检查：" + "；".join(report["errors"]) if report["errors"] else "")
+            self.project_meta.setVisible(bool(report["errors"]))
             self.hero.fit()
             self.update_selection_actions()
-            self.overview.set_data(snapshot, item, project_info,
+            self.overview.set_data(snapshot, {**item, "phase": phase}, project_info,
                                    self.project_details.get("agents", []),
-                                   report["milestone_rows"], self.milestones_document_exists,
-                                   report["project_documents"].get("documents", []), milestone_doc.get("text", ""))
+                                   report["milestone_rows"], milestone_doc.get("exists", False),
+                                   material_rows, milestone_doc.get("text", ""))
             self.update_selection_actions()
+            self.project_context_originals.clear()
             for index, (view, document) in enumerate(zip(self.views, report["documents"])):
                 view.document().setBaseUrl(QUrl.fromLocalFile(str(Path(document["path"]).parent) + os.sep))
                 if index in self.document_errors:
@@ -2086,6 +1956,7 @@ class ProjectPage(QWidget):
                     view.setPlainText(document["text"])
                 else:
                     view.setMarkdown(document["text"])
+            self.update_selection_actions()
         # A dedicated read does not compete with the selected lifecycle task's resource identity.
         def start_loading():
             current = self.selected()
@@ -2113,61 +1984,6 @@ class ProjectPage(QWidget):
             if running:
                 running[0].context.cancel.set()
 
-    def populate_notes(self, notes, error=""):
-        selected = self.notes_list.currentItem()
-        preferred = getattr(self, "preferred_note", "") or (selected.data(Qt.ItemDataRole.UserRole) if selected else "")
-        self.preferred_note = ""
-        self.notes_list.blockSignals(True)
-        self.notes_list.clear()
-        for note in notes:
-            entry = QListWidgetItem(note["name"])
-            entry.setData(Qt.ItemDataRole.UserRole, note["relative"])
-            entry.setToolTip(note["relative"])
-            self.notes_list.addItem(entry)
-        self.notes_list.blockSignals(False)
-        if error:
-            self.notes_preview.setPlainText("读取项目笔记目录失败：" + error)
-        elif notes:
-            self.notes_list.setCurrentRow(next((i for i, note in enumerate(notes) if note["relative"] == preferred), 0))
-        else:
-            self.notes_preview.setPlainText("这个项目的“笔记”目录中还没有 Markdown 笔记。")
-        self.update_selection_actions()
-
-    def refresh_notes(self):
-        item = self.selected()
-        if not item:
-            return
-        identity = item["id"]
-        self.submit("刷新项目笔记列表",
-                    lambda context: self.workspace().notes(identity, context)["notes"],
-                    lambda notes: self.populate_notes(notes) if self.notes_project_id == identity else None,
-                    persist_result=False)
-
-    def preview_selected_note(self, current, _previous=None):
-        if getattr(self, "note_editor_open", False):
-            return
-        item = self.selected()
-        relative = current.data(Qt.ItemDataRole.UserRole) if current else ""
-        if not item or not relative:
-            self.update_selection_actions()
-            return
-        identity = item["id"]
-        self.note_preview_version += 1
-        version = self.note_preview_version
-        self.notes_preview.setPlainText("读取笔记预览…")
-        def show(report):
-            selected = self.notes_list.currentItem()
-            current_project = self.selected()
-            if (self.closed or version != self.note_preview_version or self.notes_project_id != identity
-                    or not current_project or current_project["id"] != identity
-                    or not selected or selected.data(Qt.ItemDataRole.UserRole) != relative):
-                return
-            self.notes_preview.document().setBaseUrl(QUrl.fromLocalFile(str(Path(report["path"]).parent) + os.sep))
-            self.notes_preview.setMarkdown(markdown_preserving_linebreaks(report["text"]))
-            self.update_selection_actions()
-        self.window.submit(None, "预览项目笔记", lambda _context: self.workspace().note_document(identity, relative),
-                    show, persist_result=False)
-
     def new_project_note(self):
         item = self.selected()
         if not item:
@@ -2177,17 +1993,20 @@ class ProjectPage(QWidget):
             return
         workspace, identity = self.workspace(), item["id"]
         def created(report):
+            if not self.selected() or self.selected()["id"] != identity:
+                return
             self.preferred_note = report["relative"]
+            self.file_kind.setCurrentIndex(0)
+            self.file_search.clear()
             self.edit_project_note(relative=report["relative"], identity=identity)
         self.submit("新建项目笔记", lambda context: workspace.create_note(identity, title, context),
                     created, persist_result=False)
 
     def edit_project_note(self, _checked=False, *, relative=None, identity=None):
         item = self.selected()
-        note = self.notes_list.currentItem()
         if not item or (identity and item["id"] != identity):
             return
-        relative = relative or (note.data(Qt.ItemDataRole.UserRole) if note else "")
+        relative = relative or self.selected_project_file()
         if not relative:
             return
         identity, workspace = item["id"], self.workspace()
@@ -2235,20 +2054,8 @@ class ProjectPage(QWidget):
             finally:
                 self.note_editor_open = False
                 self.window.task_completed.disconnect(finished)
-                self.refresh_notes()
+                self.refresh_project_files()
         self.submit("读取笔记原文", lambda _: workspace.note_document(identity, relative), edit, persist_result=False)
-
-    def open_selected_note(self):
-        item = self.selected()
-        note = self.notes_list.currentItem()
-        relative = note.data(Qt.ItemDataRole.UserRole) if note else ""
-        if not item or not relative:
-            return
-        identity = item["id"]
-        workspace = self.workspace()
-        self.submit("在 Obsidian 中编辑项目笔记",
-                    lambda context: project_uri(workspace, identity, relative),
-                    self.launch_obsidian, persist_result=False)
 
     def open_notes_directory(self):
         item = self.selected()
@@ -2268,27 +2075,107 @@ class ProjectPage(QWidget):
 
     def open_in_obsidian(self):
         item = self.selected()
+        if not item:
+            return
         current_tab = self.documents.currentWidget()
-        if not item or not any(current_tab is page for page in (self.overview, self.task_page, self.milestones_page, self.project_docs)):
-            return
-        if current_tab is self.overview:
-            relative = "agent/STATUS.md"
-        elif current_tab is self.task_page:
+        if current_tab is self.task_page:
             relative = "任务/项目任务.md"
-        elif current_tab is self.project_docs:
-            relative = "agent/STATUS.md" if self.project_docs.currentIndex() == 0 else "agent/HANDOFF.md"
+        elif current_tab is self.agent_page:
+            relative = self.agent_document_choice.currentData()
+        elif current_tab is self.project_material_page:
+            relative = self.selected_project_file()
+            if not relative.lower().endswith(".md"):
+                return
         else:
-            relative = "agent/MILESTONES.md"
-        workspace = self.workspace()
-        self.submit("定位 Obsidian 项目文档", lambda context: project_uri(workspace, item["id"], relative), self.launch_obsidian, persist_result=False)
+            relative = "agent/STATUS.md"
+        self.open_project_document(relative)
 
-    def create_milestones_document(self):
-        item = self.selected()
-        if not item or self.milestones_document_exists:
+    def edit_milestone(self, milestone=None):
+        project = self.selected()
+        document = self.milestones_document
+        if not project or project.get("state") != "active" or document is None or document.get("error"):
             return
-        self.submit("创建空白里程碑文档",
-                    lambda context: self.workspace().create_milestones_document(item["id"], context),
-                    lambda _report: self.selection_changed(), persist_result=False)
+        expected = document["text"] if document["exists"] else None
+        tables = milestone_tables(expected) if expected is not None else []
+        if milestone:
+            table = next((table for table in tables if milestone in table["rows"]), None)
+        elif not tables:
+            table = {"columns": dict.fromkeys(("id", "name", "criteria", "date", "status", "evidence"))}
+        else:
+            table = tables[0] if len(tables) == 1 else None
+        if not table:
+            QMessageBox.information(self, "检查里程碑文档", "需要一张可识别的里程碑表格。请在 Obsidian 中检查文档。")
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("编辑里程碑" if milestone else "添加里程碑")
+        dialog.resize(560, 370)
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        layout.addLayout(form)
+        inputs = {}
+        values = milestone or {}
+        columns = table["columns"]
+        acceptance = "evidence" in columns
+        for key, title in (("id", "编号"), ("name", "阶段成果"), ("criteria", "验收条件"),
+                           ("date", "目标日期"), ("status", "状态"), ("evidence", "验收证据")):
+            if key not in columns:
+                continue
+            if key == "status":
+                control = QComboBox()
+                states = MILESTONE_STATES if acceptance else LEGACY_MILESTONE_STATES
+                control.addItems(states)
+                if milestone and values[key] not in states:
+                    control.addItem(values[key])
+                control.setCurrentText(values.get(key, states[0]))
+            else:
+                control = QLineEdit(values.get(key, ""))
+                if key == "id" and not milestone:
+                    control.setPlaceholderText("留空自动分配")
+                elif key == "id" and values.get("id"):
+                    control.setReadOnly(True)
+                elif key == "date":
+                    control.setPlaceholderText("YYYY-MM-DD（可选）")
+            inputs[key] = control
+            form.addRow(title, control)
+        inputs["name"].setFocus()
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("保存")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        layout.addWidget(buttons)
+        workspace = self.workspace()
+        pending = ""
+
+        def saved(_report):
+            dialog.accept()
+
+        def finished(job_id, _state):
+            nonlocal pending
+            if job_id == pending:
+                pending = ""
+                buttons.setEnabled(True)
+
+        def save():
+            nonlocal pending
+            fields = {key: control.currentText() if isinstance(control, QComboBox) else control.text()
+                      for key, control in inputs.items()}
+            if not fields["name"].strip():
+                QMessageBox.information(dialog, "填写里程碑", "请输入阶段成果。")
+                return
+            pending = self.submit("保存里程碑", lambda context: workspace.edit_milestone(
+                project["id"], expected, fields, values.get("line_number"), context), saved, persist_result=False)
+            if pending:
+                buttons.setEnabled(False)
+                self.milestone_status_jobs[pending] = project["id"]
+
+        buttons.accepted.connect(save)
+        buttons.rejected.connect(dialog.reject)
+        self.window.task_completed.connect(finished)
+        try:
+            dialog.exec()
+        finally:
+            self.window.task_completed.disconnect(finished)
+            dialog.deleteLater()
 
     def create_project(self, legacy=None):
         if not self.root():
@@ -2332,16 +2219,9 @@ class ProjectPage(QWidget):
         action = "重新启用" if resume else "归档"
         effect = ("重新建立 Obsidian 项目入口" if resume else "从 Obsidian 的 03-项目目录隐藏项目入口")
         message = f"{action}“{item['name']}”吗？\n\n将更新 STATUS.md 并{effect}。真实项目文件夹、编号和登记路径保留。"
-        if QMessageBox.question(self, action + "项目", message) != QMessageBox.StandardButton.Yes:
-            return
-        confirm = QMessageBox(self)
-        confirm.setIcon(QMessageBox.Icon.Warning)
-        confirm.setWindowTitle("再次确认" + action)
-        confirm.setText(f"请再次确认：{action}项目“{item['name']}”？")
-        confirm.setInformativeText("只会隐藏或恢复经核验的 Obsidian 文档入口，不会移动或删除真实项目文件。")
-        confirm.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
-        confirm.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        if confirm.exec() != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, action + "项目", message,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
             return
         def completed(_report):
             if resume:

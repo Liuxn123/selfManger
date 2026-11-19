@@ -22,7 +22,7 @@ from .runtime import TaskContext
 from .project_prompts import AGENT_WORKFLOW, prompt_document
 from .project_initialization import (validate_selection, initialization_files,
                                     MANAGEMENT_DIRECTORIES, load_project_defaults)
-from .project_skill_copies import prepare_skill_copies, copy_project_skills
+from .project_skill_copies import PROJECT_SKILL_ROOTS, prepare_skill_copies, copy_project_skills
 
 STATES = {"candidate": "待开展", "active": "进行中", "paused": "暂停", "completed": "已完成", "archived": "已归档"}
 MANAGEMENT_FILES = ("README.md", "AGENTS.md", "agent/README.md", "agent/STATUS.md", "agent/TASKS.md",
@@ -708,39 +708,131 @@ class ProjectWorkspace:
             path = self.path(item["path"] + "/agent/MILESTONES.md")
             if self.read(path) != expected_text:
                 raise UserError("里程碑文档已被其他程序修改，请刷新后重试；文档未覆盖。")
-            from .project_read_models import milestone_rows
+            from .project_read_models import milestone_rows, replace_milestone_cell, split_milestone_line
             row = next((row for row in milestone_rows(expected_text)
                         if row["line_number"] == line_number), None)
-            if row and row.get("acceptance_schema"):
+            if not row or row["status_column"] != status_column or row["status"] != expected_status:
+                raise UserError("里程碑状态已变化，请刷新后重试。")
+            if row["acceptance_schema"]:
                 if not row["status_editable"]:
                     raise UserError("草案或缺少验收证据的里程碑不能直接验收；请先核对规划并补充证据。")
                 new_status = "已验收" if completed else "未开始"
-            raw = path.read_bytes()
-            has_bom = raw.startswith(b"\xef\xbb\xbf")
-            source = raw.decode("utf-8-sig")
-            normalized = source.replace("\r\n", "\n").replace("\r", "\n")
-            if normalized != expected_text:
-                raise UserError("里程碑文档在读取期间发生变化，请刷新后重试；文档未覆盖。")
+            source = self._milestone_source(path, expected_text)
             lines = source.splitlines(keepends=True)
-            if line_number > len(lines):
-                raise UserError("里程碑行已变化，请刷新后重试。")
-            parts = lines[line_number - 1].split("|")
-            cells = parts[1:-1] if len(parts) >= 3 else []
-            if status_column >= len(cells):
-                raise UserError("此里程碑没有可编辑的状态列。")
-            current = cells[status_column].strip()
-            if current != expected_status:
-                raise UserError("里程碑状态已变化，请刷新后重试。")
-            cell = cells[status_column]
-            left = len(cell) - len(cell.lstrip())
-            right = len(cell) - len(cell.rstrip())
-            cells[status_column] = cell[:left] + new_status + (cell[len(cell) - right:] if right else "")
-            parts[status_column + 1] = cells[status_column]
+            parts = split_milestone_line(lines[line_number - 1])
+            parts[status_column + 1] = replace_milestone_cell(parts[status_column + 1], new_status)
             lines[line_number - 1] = "|".join(parts)
-            updated = ("\ufeff" if has_bom else "") + "".join(lines)
-            self.write(path, updated, expected_text)
+            self.write(path, "".join(lines), expected_text)
         context.log("已更新里程碑完成状态；仅修改对应表格单元格。")
         return {"project_id": identity, "line_number": line_number, "status": new_status}
+
+    @staticmethod
+    def _milestone_source(path, expected_text):
+        source = path.read_bytes().decode("utf-8")
+        if source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n") != expected_text:
+            raise UserError("里程碑文档已被其他程序修改，请刷新后重试。")
+        return source
+
+    def edit_milestone(self, identity, expected_text, values, line_number, context: TaskContext):
+        from .project_read_models import edit_milestone_table, milestone_tables
+
+        with self.lock("EditMilestone"):
+            item = self.require_active_project(identity)
+            path = self.path(item["path"] + "/agent/MILESTONES.md")
+            if expected_text is None:
+                if line_number is not None or path.exists():
+                    raise UserError("里程碑文档已变化，请刷新后重试。")
+                source = default_template("MILESTONES.md")
+            else:
+                if not path.exists():
+                    raise UserError("里程碑文档已移走，请刷新后重试。")
+                source = self._milestone_source(path, expected_text)
+                if line_number is None and not milestone_tables(expected_text):
+                    template = default_template("MILESTONES.md")
+                    header = "\n".join(line for line in template.splitlines() if line.startswith("|"))
+                    newline = "\r\n" if "\r\n" in source else "\n"
+                    source += newline * 2 + header.replace("\n", newline) + newline
+            updated = edit_milestone_table(source, values, line_number)
+            context.checkpoint()
+            self.write(path, updated, expected_text)
+        return {"project_id": identity, "path": str(path)}
+
+    def require_active_project(self, identity):
+        item = self.project(identity)
+        status = self.read(self.path(item["path"] + "/agent/STATUS.md"))
+        if field(status, "status") != "active" or field(status, "project_id") != identity:
+            raise UserError("只有进行中的项目可以执行此操作，请先检查项目状态。")
+        return item
+
+    def project_skills(self, identity, context):
+        item = self.project(identity)
+        results = []
+        for relative in PROJECT_SKILL_ROOTS:
+            root = self.path(item["path"] + "/" + relative)
+            if not root.is_dir():
+                continue
+            for folder in sorted(root.iterdir(), key=lambda path: path.name.casefold()):
+                context.checkpoint()
+                marker = folder / "SKILL.md"
+                if not linked(folder) and folder.is_dir() and not linked(marker) and marker.is_file():
+                    results.append({"name": folder.name, "relative": relative + "/" + folder.name})
+        return results
+
+    def add_project_skill(self, identity, entry, context):
+        with self.lock("AddProjectSkill"):
+            item = self.require_active_project(identity)
+            project = self.path(item["path"])
+            plans = prepare_skill_copies([entry], context)
+            destinations = [self.path(item["path"] + "/" + relative)
+                            for relative in plans[0]["destinations"]]
+            for destination in destinations:
+                if destination.exists() or (destination.parent.is_dir() and any(
+                        sibling.name.casefold() == destination.name.casefold()
+                        for sibling in destination.parent.iterdir())):
+                    raise UserError("项目已存在同名 Skill：" + destination.name)
+            staging = self.path(item["path"] + "/.sm-skill-" + uuid4().hex[:12])
+            staging.mkdir()
+            try:
+                copy_project_skills(plans, self, staging, context)
+                context.checkpoint()
+                installed = []
+                try:
+                    for destination in destinations:
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        if destination.exists() or linked(destination):
+                            raise UserError("项目 Skill 目录在复制期间发生变化。")
+                        staged = staging / destination.relative_to(project)
+                        staged.rename(destination)
+                        installed.append((destination, staged))
+                except (OSError, UserError):
+                    for destination, staged in reversed(installed):
+                        try:
+                            destination.rename(staged)
+                        except OSError as rollback:
+                            raise UserError("Skill 安装未完成，仍需检查目录：" + str(destination)) from rollback
+                    raise
+            finally:
+                def retry_writable(remove, path, error):
+                    if not isinstance(error[1], PermissionError) or not Path(path).is_file() or linked(Path(path)):
+                        raise error[1]
+                    os.chmod(path, stat.S_IWRITE)
+                    remove(path)
+                shutil.rmtree(self.path(staging.relative_to(self.root).as_posix()), onerror=retry_writable)
+        return self.project_skills(identity, context)
+
+    def remove_project_skill(self, identity, relative, context):
+        """Move a selected copy out of native discovery without deleting its contents."""
+        with self.lock("RemoveProjectSkill"):
+            item = self.require_active_project(identity)
+            if relative not in {entry["relative"] for entry in self.project_skills(identity, context)}:
+                raise UserError("项目 Skill 已发生变化，请刷新后重试。")
+            source = self.path(item["path"] + "/" + relative)
+            removed = self.path(item["path"] + "/.selfManger/removed-skills/" + uuid4().hex)
+            context.checkpoint()
+            removed.mkdir(parents=True, exist_ok=False)
+            target = removed / source.name
+            source.rename(target)
+        return {"path": str(target), "skills": self.project_skills(identity, context)}
 
     def create_milestones_document(self, identity: str, context: TaskContext) -> dict:
         """Create an empty milestone source without inventing milestone records."""
@@ -764,7 +856,8 @@ class ProjectWorkspace:
                 if path.suffix.lower() == ".md":
                     self.path(path.relative_to(self.root).as_posix())
                     if path.is_file():
-                        rows.append({"name": path.stem, "relative": "笔记/" + path.name})
+                        rows.append({"name": path.stem, "relative": "笔记/" + path.name,
+                                     "modified": datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")})
         return {"notes": rows}
 
     def ensure_notes_directory(self, identity: str, context: TaskContext) -> dict:

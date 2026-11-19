@@ -110,10 +110,15 @@ TASK_FORMAT = """## 任务与项目协作资料
 AGENT_WORKFLOW += "\n" + TASK_FORMAT
 
 
-def project_prompt(name: str, identity: str, directory: str) -> str:
+def project_prompt(name: str, identity: str, directory: str, request="", references=()) -> str:
     text = MAIN_PROMPT
     for key, value in {"NAME": name, "ID": identity, "PATH": directory}.items():
         text = text.replace("{{" + key + "}}", value)
+    if references:
+        text = text.replace("\n2. 确定本轮行动", "\n本轮另请参考以下项目内文件：\n"
+                            + "".join(f"- {path}\n" for path in references) + "\n2. 确定本轮行动", 1)
+    if request.strip():
+        text = text[:text.rindex("本轮需求：")] + "本轮需求：\n" + request.strip() + "\n"
     return "约定版本：" + CONVENTION_VERSION + "\n\n" + text
 
 

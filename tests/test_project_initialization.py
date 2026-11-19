@@ -11,6 +11,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from selfManger.domain import UserError
+from selfManger.agent_skills import discover_local_skills
 from selfManger.project_initialization import (BUILTIN_TEMPLATES, validate_template,
                                               validate_selection, save_template, load_template, load_rules)
 from selfManger.project_workspaces import ProjectWorkspace
@@ -32,6 +33,38 @@ class InitializationTests(unittest.TestCase):
         if target.parent != self.base or not target.name.startswith("selfManger-init-test-"):
             raise RuntimeError("Unsafe fixture cleanup target")
         shutil.rmtree(target)
+
+    def test_local_discovery_and_existing_project_skill_install_remove(self):
+        home = self.fixture / "home"
+        roots = (".codex/skills", ".claude/skills", ".gemini/antigravity/skills")
+        for n, root in enumerate(roots):
+            folder = home / root / f"skill-{n}"
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"skill {n}", encoding="utf-8")
+        invalid = home / roots[0] / "not-a-skill"
+        invalid.mkdir()
+        discovered = discover_local_skills(self.context.cancel, home=home)
+        self.assertEqual(discovered["errors"], [])
+        self.assertEqual({item["name"] for item in discovered["items"]}, {"skill-0", "skill-1", "skill-2"})
+        entry = next(item for item in discovered["items"] if item["name"] == "skill-0")
+        created = self.workspace.create("已有项目", "Skills 维护", False, self.context)
+        identity, project = created["project_id"], Path(created["directory"])
+
+        with patch.object(Path, "rename", autospec=True, side_effect=OSError("injected install failure")):
+            with self.assertRaises(OSError):
+                self.workspace.add_project_skill(identity, entry, self.context)
+        self.assertEqual(self.workspace.project_skills(identity, self.context), [])
+        installed = self.workspace.add_project_skill(identity, entry, self.context)
+        self.assertEqual({item["relative"] for item in installed},
+                         {".agents/skills/skill-0", ".claude/skills/skill-0"})
+        with self.assertRaisesRegex(UserError, "同名"):
+            self.workspace.add_project_skill(identity, entry, self.context)
+        edited = project / ".agents/skills/skill-0/SKILL.md"
+        edited.write_text("用户编辑项目副本", encoding="utf-8")
+        moved = self.workspace.remove_project_skill(identity, ".agents/skills/skill-0", self.context)
+        self.assertEqual((Path(moved["path"]) / "SKILL.md").read_text(encoding="utf-8"), "用户编辑项目副本")
+        self.assertEqual([item["relative"] for item in moved["skills"]], [".claude/skills/skill-0"])
+        self.assertEqual((Path(entry["path"]) / "SKILL.md").read_text(encoding="utf-8"), "skill 0")
 
     def test_creation_preserves_templates_and_copies_complete_skills(self):
         sources = self.fixture / "sources"
@@ -71,7 +104,8 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual((copied / "scripts/run.py").read_bytes(), (skill / "scripts/run.py").read_bytes())
         self.assertEqual((copied / "assets/data.bin").read_bytes(), bytes(range(256)))
         self.assertTrue((copied / "empty").is_dir())
-        self.assertIn(".agents/skills/skill-one/SKILL.md", rules)
+        self.assertIn(".agents/skills", rules)
+        self.assertIn(".claude/skills", rules)
         self.assertEqual((skill / "SKILL.md").read_text(encoding="utf-8"), "# existing skill\n")
         self.assertEqual((templates / "AGENTS.md").read_text(encoding="utf-8"), original_rules)
         self.assertIn(result["project_id"], (project / "docs/开发说明.md").read_text(encoding="utf-8"))

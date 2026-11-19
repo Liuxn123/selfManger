@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QMessageBox
+from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from tests import test_ui_optimization as fixture
 from tests.legacy_project_task_fixture import START, END, HEADER, import_legacy_project_task_documents
@@ -18,7 +18,7 @@ from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
 from selfManger.storage import Store
 from selfManger.task_ordering import order_project_tasks, project_checklist_snapshot
-from selfManger.ui.project_widgets import overview_snapshot
+from selfManger.project_read_models import overview_snapshot
 from selfManger.ui.theme import setup_theme
 from selfManger.ui.window import MainWindow
 
@@ -149,9 +149,10 @@ class ProjectAIOrderingTests(unittest.TestCase):
             listing = page.task_lists["tasks"]
             listed = [row["title"] for i in range(listing.count())
                       if (row := listing.item(i).data(Qt.ItemDataRole.UserRole))]
-            overview = [label.text() for label in page.overview.tasks_card.findChildren(QLabel, "ProjectTaskText")]
+            overview = [button.text() for button in page.overview.tasks_card.findChildren(QPushButton, "ProjectTaskText")
+                        if not button.isHidden()]
             self.assertEqual(listed, titles)
-            self.assertEqual(overview, titles[:3])
+            self.assertEqual(overview, titles[:5])
             self.assertEqual([r["title"] for r in window.store.planned_tasks(project_id=identity, project_root=root)], titles)
             stages[stage] = {"overview": overview, "list": listed}
         verify("import")

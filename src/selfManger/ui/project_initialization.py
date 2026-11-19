@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QTabWidget, QWidget, QVBoxLayout, QHBoxLayout, QL
     QComboBox, QPushButton, QTextEdit, QListWidget, QListWidgetItem, QFileDialog, QCheckBox,
     QMessageBox, QTextBrowser, QLineEdit)
 
-from ..agent_skills import discover_skills
+from ..agent_skills import discover_local_skills
 from ..domain import UserError
 from ..project_initialization import (BUILTIN_TEMPLATES, validate_selection, validate_template,
                                       load_template, load_rules, save_template,
@@ -44,10 +44,8 @@ class ProjectInitializationPanel(QTabWidget):
         toolbar.addWidget(export)
         layout.addLayout(toolbar)
         profile = QHBoxLayout()
-        profile.addWidget(QLabel("项目类型"))
         self.project_type = QComboBox()
         self.project_type.addItems(["通用项目", "Python", "Web", "桌面应用", "数据分析", "研究/报告", "内容/设计", "其他"])
-        profile.addWidget(self.project_type)
         profile.addWidget(QLabel("技术栈"))
         self.technology_stack = QLineEdit()
         self.technology_stack.setPlaceholderText("例如：Python 3.12、PySide6、SQLite")
@@ -145,11 +143,13 @@ class ProjectInitializationPanel(QTabWidget):
         self.rules.setPlainText(template["rules"])
         self.template_files.setText("附加文件：" + ("、".join(template["files"]) or "无"))
 
-    def selection(self):
+    def selection(self, *, defaults=False):
         def checked(listing):
             return [listing.item(i).data(Qt.ItemDataRole.UserRole) for i in range(listing.count())
                     if listing.item(i).checkState() == Qt.CheckState.Checked]
         vault_subdirs = [name for name, checkbox in self.vault_directory_checks.items() if checkbox.isChecked()]
+        if defaults:
+            return validate_selection({"project_type": self.project_type.currentText()}, layout=self.project_layout)
         return validate_selection({"template": self.templates[self.template_choice.currentIndex()],
                                    "rules": self.rules.toPlainText(), "skills": checked(self.skill_list),
                                    "project_type": self.project_type.currentText(),
@@ -201,25 +201,12 @@ class ProjectInitializationPanel(QTabWidget):
         self.window.pool.start(worker)
 
     def load_skills(self):
-        agents = [r for r in self.window.service.resources() if r.kind == "agent"]
-        def observe(cancel):
-            result, errors = [], []
-            for agent in agents:
-                if cancel.is_set():
-                    break
-                try:
-                    for skill in discover_skills(agent):
-                        result.append({"id": agent.id + ":" + skill.name, "name": skill.name,
-                                       "path": str(skill.path), "url": "", "agent": agent.name})
-                except (UserError, OSError) as exc:
-                    errors.append(agent.name + "：" + str(exc))
-            return {"items": result, "errors": errors}
-        self._start_read("skills", observe)
+        self._start_read("skills", discover_local_skills)
 
     def skills_finished(self, result):
         self.workers.pop("skills", None)
         if result is None:
-            self.resource_status.setText("Skills 发现失败，请检查登记目录，或手动选择已有 Skill。")
+            self.resource_status.setText("Skills 发现失败，请检查本机技能目录，或手动选择已有 Skill。")
             return
         for entry in result["items"]:
             self._add_resource(self.skill_list, entry)

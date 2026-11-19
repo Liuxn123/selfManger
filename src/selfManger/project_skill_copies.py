@@ -13,6 +13,7 @@ from .domain import UserError
 MAX_SKILL_BYTES = 100 * 1024 * 1024
 MAX_TOTAL_BYTES = 250 * 1024 * 1024
 MAX_SKILL_FILES = 5000
+PROJECT_SKILL_ROOTS = (".agents/skills", ".claude/skills")
 
 
 def _linked(path):
@@ -25,7 +26,7 @@ def skill_destination(entry):
     devices = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
     if not name or name in {".", ".."} or name.endswith((".", " ")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.split(".")[0].casefold() in devices:
         raise UserError("Skill 目录名不能用于项目副本：" + entry["name"])
-    return ".agents/skills/" + name
+    return PROJECT_SKILL_ROOTS[0] + "/" + name
 
 
 def skill_inventory(source, context):
@@ -89,7 +90,7 @@ def prepare_skill_copies(entries, context):
         if total > MAX_TOTAL_BYTES:
             raise UserError("所选 Skills 总大小超过 250 MB，请减少选择。")
         plans.append({"source": entry["path"], "destination": destination,
-                      "destinations": [destination, destination.replace(".agents/skills/", ".claude/skills/")],
+                      "destinations": [root + "/" + Path(destination).name for root in PROJECT_SKILL_ROOTS],
                       "inventory": inventory})
     return plans
 

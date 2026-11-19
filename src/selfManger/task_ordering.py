@@ -38,7 +38,8 @@ def project_checklist_snapshot(snapshot: dict, linked_tasks: list[dict], running
              "done": task.get("done", task["status"] == "done"),
              "status": "done" if task.get("done") else task["status"],
              "personal": task.get("personal", False), "task_id": task["id"],
-             "due_date": task["due_date"], "completion_note": task.get("completion_note", ""),
+             "due_date": task.get("occurrence_day") or task["due_date"], "repeat": task.get("repeat", ""),
+             "completion_note": task.get("completion_note", ""),
              "running": task["id"] in running}
             for task in linked_tasks]
     tasks = sorted(order_project_tasks(rows, title_key="text"), key=lambda task: bool(task["done"]))

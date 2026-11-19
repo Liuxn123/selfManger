@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +60,39 @@ def discover_skills(resource: Resource) -> list[SkillEntry]:
     except OSError as exc:
         raise UserError(f"读取 Skills 目录失败：{exc}") from exc
     return sorted(entries.values(), key=lambda item: item.name.casefold())
+
+
+def discover_local_skills(cancel, *, home=None):
+    """Find selectable Skill folders without requiring an Agent registration."""
+    home = Path.home() if home is None else Path(home)
+    roots = {"Codex": ".codex/skills", "Claude Code": ".claude/skills",
+             "Antigravity": ".gemini/antigravity/skills", "Agents": ".agents/skills"}
+    items, errors = [], []
+
+    def ordinary(path, file=False):
+        info = path.lstat()
+        return not getattr(info, "st_file_attributes", 0) & 0x400 and (
+            stat.S_ISREG(info.st_mode) if file else stat.S_ISDIR(info.st_mode))
+
+    for agent, relative in roots.items():
+        root = home / relative
+        try:
+            if not all(ordinary(home.joinpath(*Path(relative).parts[:n]))
+                       for n in range(1, len(Path(relative).parts) + 1)):
+                continue
+            for folder in sorted(root.iterdir(), key=lambda path: path.name.casefold()):
+                if cancel.is_set():
+                    return {"items": items, "errors": errors}
+                try:
+                    if ordinary(folder) and ordinary(folder / "SKILL.md", file=True):
+                        items.append({"name": folder.name, "path": str(folder), "agent": agent})
+                except FileNotFoundError:
+                    continue
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            errors.append(agent + "：" + str(exc))
+    return {"items": items, "errors": errors}
 
 
 def _tree_hash(root: Path) -> str:

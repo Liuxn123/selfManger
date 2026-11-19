@@ -13,7 +13,7 @@ from tests.legacy_project_task_fixture import _render, import_legacy_project_tas
 from selfManger.project_workspaces import ProjectWorkspace
 from selfManger.runtime import TaskContext
 from selfManger.ui.projects import ProjectDialog, ProjectPromptDialog
-from selfManger.ui.project_widgets import overview_snapshot
+from selfManger.project_read_models import overview_snapshot
 from selfManger.ui.theme import setup_theme, apply_theme
 
 
@@ -54,6 +54,12 @@ class ProjectSimplificationTests(unittest.TestCase):
         self.assertEqual(dialog.preview.toPlainText(), text)
         dialog.copy_button.click()
         self.assertEqual(QApplication.clipboard().text(), text)
+        dialog.request.setPlainText("验证当前任务\n保留已有记录")
+        dialog.references["agent/MILESTONES.md"].setChecked(True)
+        dialog.copy_button.click()
+        self.assertIn("本轮需求：\n验证当前任务\n保留已有记录", QApplication.clipboard().text())
+        self.assertIn("- agent/MILESTONES.md", QApplication.clipboard().text())
+        self.assertNotIn("- 任务/项目任务.md", QApplication.clipboard().text())
         dialog.close()
 
     def test_acceptance_milestones_show_checked_and_block_unverified_rows(self):
@@ -76,14 +82,14 @@ class ProjectSimplificationTests(unittest.TestCase):
         self.assertEqual([check.isChecked() for check in checks], [False, False, True])
         self.assertEqual(milestone_snapshot(rows)["done"], 1)
 
-    def test_overview_hides_empty_task_cards_and_keeps_activity(self):
+    def test_overview_exposes_empty_task_entry_and_keeps_activity(self):
         window = self.make_window()
         overview = window.project_page.overview
         self.assertFalse(hasattr(overview, "info_card"))
         snapshot = overview_snapshot("# 状态", "## 2026-10-22 — 验证\n真实动态正文", [])
         overview.set_data(snapshot, {"directory": str(self.root), "state": "active"}, {}, [], [])
-        self.assertTrue(overview.tasks_card.isHidden())
-        self.assertTrue(overview.tasks_card.isHidden())
+        self.assertFalse(overview.tasks_card.isHidden())
+        self.assertIn("添加任务", overview.task_shortcut.text())
         self.assertGreaterEqual(overview.side_sections.indexOf(overview.activity_card), 0)
         self.assertIn("真实动态正文", " ".join(label.text() for label in overview.findChildren(QLabel)))
 
@@ -96,6 +102,22 @@ class ProjectSimplificationTests(unittest.TestCase):
         panel.setCurrentIndex(1)
         self.assertIn("保留这一段", panel.rules.toPlainText())
         dialog.reject()
+
+    def test_first_step_creates_with_profile_and_default_rules(self):
+        window = self.make_window()
+        dialog = ProjectDialog(window.project_page)
+        dialog.name.setText("快速项目")
+        dialog.folder_name.setText("quick-project")
+        dialog.goal.setPlainText("测试默认创建流程")
+        panel = dialog.initialization_panel
+        panel.project_type.setCurrentText("Python")
+        panel.rules.setPlainText("高级配置草稿")
+        self.assertFalse(dialog.create_button.isHidden())
+        dialog.create_button.click()
+        self.assertEqual(dialog.result(), 1)
+        self.assertEqual(dialog.initialization_selection["project_type"], "Python")
+        self.assertEqual(dialog.initialization_selection["skills"], [])
+        self.assertNotIn("高级配置草稿", dialog.initialization_selection["rules"])
 
     @visual
     def test_wizard_prompt_footer_and_overview_previews(self):

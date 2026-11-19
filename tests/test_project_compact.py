@@ -4,7 +4,10 @@ import unittest
 from unittest.mock import patch
 
 from PySide6.QtCore import QObject, QEvent
-from PySide6.QtWidgets import QPushButton, QCheckBox, QFileDialog, QToolButton, QWidget
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QLineEdit,
+                              QMessageBox, QPushButton, QToolButton, QWidget)
+from selfManger.domain import UserError
+from selfManger.project_read_models import milestone_rows
 from selfManger.ui.projects import ProjectInfoDialog
 from tests import test_project_task_interactions as fixture
 from tests.support import evidence_root
@@ -39,7 +42,7 @@ class ProjectCompactTests(unittest.TestCase):
             self.assertFalse(page.obsidian_button.isWindow())
             self.assertFalse(page.obsidian_button.isHidden())
             overview = page.overview
-            for card in (overview.brief_card, overview.summary_card, overview.tasks_card,
+            for card in (overview.brief_card, overview.tasks_card,
                          overview.documents_card, overview.properties_card,
                          overview.milestones_card, overview.activity_card):
                 self.assertFalse(card.isWindow())
@@ -71,10 +74,10 @@ class ProjectCompactTests(unittest.TestCase):
         page.preferred_project = identity
         page.refresh()
         self.settle(window)
-        self.assertTrue(page.hero_body.isHidden())
-        page.project_details_button.click()
-        self.assertFalse(page.hero_body.isHidden())
-        page.project_details_button.click()
+        self.assertEqual([page.documents.tabText(i) for i in range(page.documents.count())],
+                         ["概览", "任务", "笔记与资料", "Agent 协作"])
+        self.assertEqual(page.project_prompt_button.text(), "AI 提示词")
+        self.assertFalse(hasattr(page, "hero_body"))
         page.overview.task_shortcut.click()
         self.assertIs(page.documents.currentWidget(), page.task_page)
         self.assertEqual(page.task_lists["tasks"].count(), 7)
@@ -86,22 +89,22 @@ class ProjectCompactTests(unittest.TestCase):
         page.documents.setCurrentWidget(page.overview)
         self.assertGreaterEqual(page.overview.side_sections.indexOf(page.overview.milestones_card), 0)
         self.assertEqual(page.overview.main_sections.indexOf(page.overview.milestones_card), -1)
-        browse = next(b for b in page.overview.documents_card.findChildren(QPushButton) if b.text() == '浏览资料 →')
+        browse = next(b for b in page.overview.documents_card.findChildren(QPushButton) if b.text() == '浏览 →')
         browse.click()
         self.assertIs(page.documents.currentWidget(), page.project_material_page)
         self.assertTrue(page.upload_project_material_button.isEnabled())
         page.documents.setCurrentWidget(page.overview)
-        milestone = next(b for b in page.overview.milestones_card.findChildren(QPushButton) if b.text() == '查看全部 →')
-        milestone.click()
-        self.assertIs(page.documents.currentWidget(), page.milestones_page)
-        self.assertTrue(page.edit_milestones_button.isEnabled())
+        self.assertTrue(page.overview.add_milestone.isEnabled())
+        with patch.object(page, "open_project_document") as opened:
+            page.overview.open_milestone_document.click()
+            opened.assert_called_once_with("agent/MILESTONES.md")
         for theme, size in [('light', (1440, 960)), ('dark', (1440, 960)), ('narrow', (1024, 760))]:
             apply_theme(self.app, "light" if theme == "narrow" else theme)
             window.resize(*size)
             page.documents.setCurrentWidget(page.overview)
             self.app.processEvents()
             self.assertEqual(page.overview.layout_mode, 'narrow' if theme == 'narrow' else 'wide')
-            self.assertGreater(page.overview.summary_card.width(), 0)
+            self.assertGreater(page.overview.tasks_card.width(), 0)
             self.assertTrue(window.grab().save(str(evidence_root() / f'project-compact-{theme}.png')))
         workspace.set_archived(identity, True, TaskContext())
         page.set_state_filter('archived')
@@ -114,7 +117,7 @@ class ProjectCompactTests(unittest.TestCase):
         self.assertFalse(page.archive_button.isHidden())
         self.assertFalse(page.upload_project_material_button.isEnabled())
         checks = [c for c in page.overview.tasks_card.findChildren(QCheckBox) if not c.isHidden()]
-        self.assertEqual(len(checks), 3)
+        self.assertEqual(len(checks), 4)
         self.assertTrue(all(not c.isEnabled() for c in checks))
         browse.click()
         self.assertIs(page.documents.currentWidget(), page.project_material_page)
@@ -145,20 +148,68 @@ class ProjectCompactTests(unittest.TestCase):
             page.edit_project_info_button.click()
         self.settle(window)
         self.assertEqual(workspace.project(identity)['project_info']['owner'], '负责人')
-        self.assertEqual(page.description_label.text(), '精简项目管理，保留信息和可操作入口。')
+        descriptions = page.overview.brief_card.findChildren(QLabel, "ProjectBriefText")
+        self.assertEqual([view.text() for view in descriptions if not view.isHidden()],
+                         ['精简项目管理，保留信息和可操作入口。'])
         source = self.root / '说明.md'
         source.write_text('# 示例资料\n保留原文件', encoding='utf-8')
         with patch.object(QFileDialog, 'getOpenFileNames', return_value=([str(source)], '')):
             page.upload_project_material_button.click()
         self.settle(window)
         page.documents.setCurrentWidget(page.overview)
-        self.assertIn('1', page.overview.materials_title.text())
+        self.assertEqual(page.project_files.count(), 1)
         self.assertEqual(source.read_text(encoding='utf-8'), '# 示例资料\n保留原文件')
         with patch.object(page.overview, 'open_document') as opened:
             button = next(b for b in page.overview.documents_card.findChildren(QPushButton)
                           if b.text() == '打开 →' and not b.isHidden())
             button.click()
             opened.assert_called_once_with('文档/说明.md')
+
+        workspace.create_note(identity, "笔记检索示例", TaskContext())
+        page.refresh_project_files()
+        self.settle(window)
+        self.assertEqual(page.project_files.count(), 2)
+        page.file_search.setText("检索")
+        self.settle(window)
+        self.assertEqual(page.selected_project_file(), "笔记/笔记检索示例.md")
+        page.file_search.setText("说明")
+        self.settle(window)
+        self.assertEqual(page.selected_project_file(), "文档/说明.md")
+        self.assertIn("保留原文件", page.project_file_preview.toPlainText())
+
+    def test_existing_project_skills_dialog_uses_local_scan_and_moves_selected_copy(self):
+        from selfManger.ui.project_skills import ProjectSkillsDialog
+
+        window, page, workspace, identity = self.seed()
+        source = self.root / "portable-skill"
+        source.mkdir()
+        (source / "SKILL.md").write_text("# 可移植技能", encoding="utf-8")
+        entry = {"name": source.name, "path": str(source), "agent": "测试来源"}
+
+        def edit(dialog):
+            self.settle(window)
+            self.assertEqual(dialog.available.count(), 1)
+            dialog.available.setCurrentRow(0)
+            dialog.add_button.click()
+            self.settle(window)
+            self.assertEqual(dialog.installed.count(), 2)
+            dialog.resize(720, 480)
+            self.assertTrue(dialog.grab().save(str(evidence_root() / "project-skills.png")))
+            dialog.installed.setCurrentRow(0)
+            dialog.remove_button.click()
+            self.settle(window)
+            self.assertEqual(dialog.installed.count(), 1)
+            dialog.reject()
+            return dialog.result()
+
+        page.documents.setCurrentWidget(page.agent_page)
+        with patch("selfManger.ui.project_skills.discover_local_skills",
+                   return_value={"items": [entry], "errors": []}), \
+             patch.object(ProjectSkillsDialog, "exec", edit), \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page.skills_button.click()
+        [remaining] = workspace.project_skills(identity, TaskContext())
+        self.assertTrue(remaining["relative"].startswith(".claude/skills/"))
 
     def test_overview_shows_all_eight_milestones(self):
         from PySide6.QtCore import QPoint
@@ -202,6 +253,43 @@ class ProjectCompactTests(unittest.TestCase):
         self.settle(window)
         self.assertIn(f'| 已完成 | {names[-1]} |', milestone_path.read_text(encoding='utf-8'))
 
+    def test_milestone_add_edit_conflict_and_one_archive_confirmation(self):
+        window, page, workspace, identity = self.seed()
+        path = workspace.path(workspace.project(identity)["path"] + "/agent/MILESTONES.md")
+        original = path.read_bytes()
+
+        def save_title(title):
+            def edit(dialog):
+                self.assertIn("里程碑", dialog.windowTitle())
+                dialog.findChildren(QLineEdit)[1].setText(title)
+                dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+                self.settle(window)
+                return dialog.result()
+            return edit
+
+        with patch.object(QDialog, "exec", save_title("首个里程碑")):
+            page.overview.add_milestone.click()
+        [row] = milestone_rows(workspace.read(path))
+        self.assertEqual((row["id"], row["name"], row["status"]), ("M-001", "首个里程碑", "草案"))
+        self.assertTrue(path.read_bytes().startswith(original.split(b"|---|")[0]))
+        edit = next(button for button in page.overview.milestones_card.findChildren(QPushButton)
+                    if button.accessibleName() == "编辑里程碑：首个里程碑" and not button.isHidden())
+        with patch.object(QDialog, "exec", save_title("更新后标题")):
+            edit.click()
+        self.assertEqual(milestone_rows(workspace.read(path))[0]["name"], "更新后标题")
+        expected = workspace.read(path)
+        path.write_text(expected + "\n外部追加\n", encoding="utf-8")
+        with self.assertRaisesRegex(UserError, "其他程序修改"):
+            workspace.edit_milestone(identity, expected, {"name": "覆盖外部"}, row["line_number"], TaskContext())
+
+        for archived in (True, False):
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question, \
+                 patch.object(QMessageBox, "exec", side_effect=AssertionError("触发了第二次确认")):
+                page.archive_project_action.trigger()
+                self.settle(window)
+                question.assert_called_once()
+            self.assertEqual(page.selected()["state"], "archived" if archived else "active")
+
     def test_empty_tasks_and_long_chinese_previews(self):
         from selfManger.ui.project_widgets import PreviewLabel
         from PySide6.QtWidgets import QLabel
@@ -225,7 +313,7 @@ class ProjectCompactTests(unittest.TestCase):
             apply_theme(self.app, theme)
             window.resize(1380, 850)
             self.app.processEvents()
-            self.assertFalse(any(v.isVisible() for v in page.overview.summary_card.findChildren(QLabel, 'ProjectOverviewValue')))
+            self.assertFalse(any(v.isVisible() for v in page.overview.tasks_card.findChildren(QLabel, 'ProjectOverviewValue')))
             self.assertIn('添加任务', page.overview.task_shortcut.text())
             previews = page.overview.milestones_card.findChildren(PreviewLabel)
             self.assertEqual(len([v for v in previews if not v.isHidden()]), 3)

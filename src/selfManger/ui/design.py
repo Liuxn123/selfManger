@@ -541,8 +541,10 @@ QWidget#ProjectOverview QFrame#ProjectOverviewCard {
 }
 QWidget#ProjectOverview QLabel#TodaySectionTitle { font-size: 14px; color: @text@; font-weight: 650; }
 QWidget#ProjectOverview QLabel#ProjectBriefText { font-size: 13px; color: @secondary@; }
-QWidget#ProjectOverview QLabel#ProjectTaskText { font-size: 13px; color: @text@; padding: 2px 0px; }
-QWidget#ProjectOverview QLabel#ProjectTaskText[done="true"] { color: @muted@; }
+QWidget#ProjectOverview QPushButton#ProjectTaskText { min-height: 25px; padding: 2px 4px; border: 1px solid transparent; background: transparent; text-align: left; font-size: 13px; color: @text@; }
+QWidget#ProjectOverview QPushButton#ProjectTaskText:hover { color: @accent@; background: @surface@; }
+QWidget#ProjectOverview QPushButton#ProjectTaskText:focus { border-color: @accent@; }
+QWidget#ProjectOverview QPushButton#ProjectTaskText:disabled { color: @muted@; }
 QWidget#ProjectOverview QLabel#ProjectTaskEmpty { color: @muted@; font-size: 12px; }
 
 /* Status tiles */

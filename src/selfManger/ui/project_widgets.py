@@ -6,14 +6,13 @@ import re
 from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
-    QTextBrowser, QSizePolicy, QStyle, QFrame, QLabel, QPushButton, QGridLayout,
-    QCheckBox, QProgressBar, QScrollArea, QDialog, QDialogButtonBox, QListWidget, QListWidgetItem)
+    QSizePolicy, QStyle, QFrame, QLabel, QGridLayout, QCheckBox, QProgressBar, QScrollArea,
+    QToolButton, QMenu)
 
-from ..project_read_models import (milestone_rows, milestone_snapshot, overview_snapshot,
-                                   outside_fences, sections)
+from ..project_read_models import milestone_snapshot
 from .components import nav_icon
 from .design import tokens, ui_color
-from .today_widgets import Metric, TodayDelegate, COLORS, ROW_DATA, label, link
+from .today_widgets import TodayDelegate, COLORS, ROW_DATA, label, link
 
 class PreviewLabel(QLabel):
     """Bound overview prose to two lines, retaining the original in a tooltip."""
@@ -93,39 +92,8 @@ class ProjectCardDelegate(TodayDelegate):
         painter.restore()
 
 
-class ProjectMetric(Metric):
-    def __init__(self, title, color, icon):
-        super().__init__(title, color, icon, "")
-        self.layout().setContentsMargins(12, 10, 12, 10)
-        self.icon.setFixedSize(32, 32)
-        self.value.setObjectName("ProjectMetricValue")
-        self.value.setWordWrap(True)
-        self.value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.setMinimumWidth(80)
-        self.setMinimumHeight(64)
-
-
-class ProjectMetrics(QWidget):
-    def __init__(self, metrics):
-        super().__init__()
-        self.metrics = metrics
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        for metric in metrics:
-            row.addWidget(metric, 1)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        compact = self.width() < 700
-        for metric in self.metrics:
-            metric.icon.setVisible(not compact)
-            metric.note.setVisible(not compact)
-
-
 class ProjectHero(QFrame):
-    """Theme-aware project banner with a soft, vector-drawn mountain scene."""
+    """Compact, theme-aware project header with an optional cover."""
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cover_path = ""
@@ -158,22 +126,10 @@ class ProjectHero(QFrame):
     def fit(self):
         if self.layout():
             height = self.layout().totalHeightForWidth(self.width())
-            expanded = not hasattr(self, "description_widget") or not self.description_widget.parentWidget().isHidden()
-            minimum = 190 if expanded else 96
-            self.setMinimumHeight(max(minimum, height if height >= 0 else self.layout().sizeHint().height()))
+            self.setMinimumHeight(max(92, height if height >= 0 else self.layout().sizeHint().height()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if hasattr(self, "body_grid"):
-            narrow = self.width() < 760
-            if getattr(self, "narrow", None) != narrow:
-                self.narrow = narrow
-                self.body_grid.removeWidget(self.description_widget)
-                self.body_grid.removeWidget(self.facts_widget)
-                self.body_grid.addWidget(self.description_widget, 0, 0)
-                self.body_grid.addWidget(self.facts_widget, 1 if narrow else 0, 0 if narrow else 1)
-                self.body_grid.setColumnStretch(0, 1 if narrow else 3)
-                self.body_grid.setColumnStretch(1, 0 if narrow else 4)
         self.fit()
 
 
@@ -198,16 +154,14 @@ class MilestoneRail(QWidget):
 
 class ProjectOverview(QWidget):
     """Project dashboard made from the selected project's existing records."""
-    def __init__(self, open_tasks, edit_info, open_documents, open_milestones, toggle_task,
-                 toggle_milestone, open_document, upload_document, browse_materials=None):
+    def __init__(self, *, open_tasks, open_activity, open_materials, open_document,
+                 open_milestone_document, edit_milestone, toggle_milestone, change_task, edit_task):
         super().__init__()
-        self.browse_materials = browse_materials or self.show_all_materials
-        self.toggle_task = toggle_task
+        self.change_task = change_task
+        self.edit_task = edit_task
         self.toggle_milestone = toggle_milestone
+        self.edit_milestone = edit_milestone
         self.open_document = open_document
-        self.open_documents = open_documents
-        self.upload_document_button = None
-        self.materials = []
         self.setObjectName("ProjectOverview")
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -228,21 +182,20 @@ class ProjectOverview(QWidget):
             layout.setSpacing(0)
         self.side_sections.setContentsMargins(16, 0, 16, 0)
         self.brief_card, self.brief_body = self.card("项目说明", 3)
-        self.summary_card, self.summary_body = self.card("任务进展", 9)
-        self.task_shortcut = link("查看任务 →", open_tasks)
-        self.summary_card.layout().itemAt(0).layout().addWidget(self.task_shortcut)
+        self.tasks_card, self.tasks_body = self.card("任务", 9)
+        self.task_shortcut = link("管理任务 →", open_tasks)
+        self.tasks_card.layout().itemAt(0).layout().addWidget(self.task_shortcut)
         self.properties_card, self.properties_body = self.card("项目属性", 3)
-        self.milestones_card, self.milestones_body = self.card(
-            "里程碑", 15, "查看全部 →", open_milestones)
-        self.tasks_title = label("任务（0）", "TodaySectionTitle")
-        self.tasks_card, self.tasks_body = self.card(
-            "任务", 9, "管理任务 →", open_tasks, title_widget=self.tasks_title)
-        self.tasks_body.setSpacing(6)
-        self.materials_title = label("项目资料", "TodaySectionTitle")
+        self.milestones_card, self.milestones_body = self.card("里程碑", 15)
+        milestone_actions = self.milestones_card.layout().itemAt(0).layout()
+        self.open_milestone_document = link("打开原文", open_milestone_document)
+        self.add_milestone = link("＋ 添加", lambda: self.edit_milestone())
+        self.add_milestone.setAccessibleName("添加里程碑")
+        milestone_actions.addWidget(self.open_milestone_document)
+        milestone_actions.addWidget(self.add_milestone)
         self.documents_card, self.documents_body = self.card(
-            "项目资料", 10, "浏览资料 →", self.browse_materials, title_widget=self.materials_title)
-        self.activity_card, self.activity_body = self.card("最近动态", 3, "查看全部 →", open_documents)
-        self.tasks_card.has_tasks = False
+            "近期笔记与资料", 10, "浏览 →", open_materials)
+        self.activity_card, self.activity_body = self.card("最近动态", 3, "查看全部 →", open_activity)
         self._arrange_cards()
 
     def _arrange_cards(self):
@@ -258,43 +211,12 @@ class ProjectOverview(QWidget):
         for layout in (self.main_sections, self.side_sections):
             while layout.count():
                 layout.takeAt(0)
-        for card in (self.brief_card, self.summary_card, self.tasks_card, self.documents_card):
-            show = card is not self.tasks_card or getattr(card, "has_tasks", False)
-            card.setVisible(show)
-            if show:
-                self.main_sections.addWidget(card)
+        for card in (self.brief_card, self.tasks_card, self.documents_card):
+            self.main_sections.addWidget(card)
         for card in (self.properties_card, self.milestones_card, self.activity_card):
             self.side_sections.addWidget(card)
         self.main_sections.addStretch(1)
         self.side_sections.addStretch(1)
-
-    def open_material(self, material):
-        self.open_document(material["identity"])
-
-    def show_all_materials(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle("项目资料")
-        dialog.resize(680, 480)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(label(f"{len(self.materials)} 项资料 · 双击打开原条目", "TodayMuted"))
-        listing = QListWidget()
-        listing.setWordWrap(True)
-        for material in self.materials:
-            row = QListWidgetItem(material["name"] + "\n" + material["detail"])
-            row.setData(Qt.ItemDataRole.UserRole, material)
-            listing.addItem(row)
-        def opened(row):
-            self.open_material(row.data(Qt.ItemDataRole.UserRole))
-            dialog.accept()
-        listing.itemDoubleClicked.connect(opened)
-        layout.addWidget(listing, 1)
-        if not self.materials:
-            layout.addWidget(label("暂无项目文件。可从“添加资料”上传项目文件。", "TodayMuted"))
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.button(QDialogButtonBox.StandardButton.Close).setText("关闭")
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        dialog.exec()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -361,7 +283,7 @@ class ProjectOverview(QWidget):
     def set_data(self, snapshot, project, project_info, agents, milestones=None, milestones_exists=False,
                  project_documents=None, milestones_text=""):
         checklist = snapshot["checklist"]
-        self.task_shortcut.setText(f"查看全部 {checklist['total']} 项 →")
+        self.task_shortcut.setText(f"全部 {checklist['total']} 项 →")
         self.clear(self.brief_body)
         description = str(project.get("description", "")).strip()
         brief = label(description[:360] + ("…" if len(description) > 360 else "") if description else "添加项目说明，记录目标、范围与预期成果。", "ProjectBriefText")
@@ -369,56 +291,60 @@ class ProjectOverview(QWidget):
         brief.setWordWrap(True)
         brief.setToolTip(description)
         self.brief_body.addWidget(brief)
-        self.clear(self.summary_body)
-        if checklist['total']:
-            counts = QHBoxLayout()
-            counts.setSpacing(10)
-            for title, value, tone in (("已完成", checklist['done'], "success"),
-                                       ("进行中", checklist['in_progress'], "accent"),
-                                       ("待处理", checklist['total']-checklist['done']-checklist['in_progress'], "warning")):
-                tile = QFrame()
-                tile.setObjectName("ProjectStatusTile")
-                tile.setProperty("tone", tone)
-                block = QVBoxLayout(tile)
-                block.setContentsMargins(14, 10, 14, 10)
-                block.setSpacing(3)
-                number = label(str(value), "ProjectOverviewValue")
-                number.setProperty("tone", tone)
-                block.addWidget(number)
-                block.addWidget(label(title, "TodayMuted"))
-                counts.addWidget(tile, 1)
-            self.summary_body.addLayout(counts)
+        self.clear(self.tasks_body)
+        if checklist["total"]:
+            self.tasks_body.addWidget(label(
+                f"已完成 {checklist['done']} · 进行中 {checklist['in_progress']} · 待处理 {checklist['pending']}",
+                "TodayMuted"))
             progress = QProgressBar()
             progress.setObjectName("ProjectProgress")
-            progress.setRange(0, max(1, checklist['total']))
-            progress.setValue(checklist['done'])
+            progress.setRange(0, checklist["total"])
+            progress.setValue(checklist["done"])
             progress.setTextVisible(False)
-            progress.setFixedHeight(6)
-            self.summary_body.addWidget(progress)
+            progress.setFixedHeight(5)
+            self.tasks_body.addWidget(progress)
         else:
-            self.empty(self.summary_body, "暂无任务 · 可在任务页添加下一步行动")
             self.task_shortcut.setText("添加任务 →")
+        self.can_edit_tasks = project.get("state") == "active"
+        pending = [task for task in checklist["tasks"] if not task["done"]]
+        pending.sort(key=lambda task: task["status"] != "active")
+        self._render_task_group(self.tasks_body, pending[:5])
+
         self.clear(self.properties_body)
-        state = {"active": "进行中", "archived": "已归档", "unknown": "待检查"}.get(project.get("state"), "进行中")
-        for caption, value in (("状态", state), ("负责人", project_info.get("owner") or "未分配"),
-                               ("优先级", {"high":"高", "medium":"中", "low":"低"}.get(project_info.get("priority"), "未设置")),
-                               ("计划日期", project_info.get("end_date") or "未设置")):
+        lifecycle = {"active": "进行中", "archived": "已归档", "unknown": "待检查",
+                     "candidate": "待开展", "paused": "暂停", "completed": "已完成"}
+        state = lifecycle.get(project.get("state"), "")
+        period = " – ".join(str(project_info[key]) for key in ("start_date", "end_date") if project_info.get(key))
+        tags = project_info.get("tags")
+        members = project_info.get("members")
+        for caption, value in (
+                ("状态", state), ("当前阶段", project.get("phase")),
+                ("优先级", {"high": "高", "medium": "中", "low": "低"}.get(project_info.get("priority"))),
+                ("计划周期", period), ("仓库", project_info.get("repository")),
+                ("标签", " · ".join(tag for tag in tags if isinstance(tag, str)) if isinstance(tags, list) else ""),
+                ("负责人", project_info.get("owner")),
+                ("成员", "、".join(name for name in members if isinstance(name, str)) if isinstance(members, list) else "")):
+            if not value:
+                continue
             line = QHBoxLayout()
-            line.addWidget(label(caption, "TodayMuted"), 1)
-            property_value = label(value, "ProjectPropertyValue")
+            line.addWidget(label(caption, "TodayMuted"))
+            property_value = PreviewLabel(str(value), "ProjectPropertyValue")
+            property_value.setToolTip(str(value))
             if caption == "状态":
                 property_value.setObjectName("ProjectLifecycleBadge")
                 property_value.setProperty("state", project.get("state", "unknown"))
-            line.addWidget(property_value, 2)
+            line.addWidget(property_value, 1)
             self.properties_body.addLayout(line)
         milestone_items = milestones or []
         milestone_stats = milestone_snapshot(milestone_items)
         self.clear(self.milestones_body)
+        can_edit_milestones = project.get("state") == "active"
+        self.add_milestone.setVisible(can_edit_milestones)
+        self.open_milestone_document.setVisible(milestones_exists)
         self.milestones_body.addWidget(label(
             f"{milestone_stats['done']} / {milestone_stats['total']} 已完成 · {milestone_stats['progress']}%",
             "PlanSummaryItem"))
         if milestone_items:
-            can_edit_milestones = project.get("state") not in {"archived", "unknown"}
             for index, item in enumerate(milestone_items):
                 line = QHBoxLayout(); line.setSpacing(8)
                 done = item["status"].casefold() in {"已验收", "已完成", "完成", "completed", "done"}
@@ -451,6 +377,10 @@ class ProjectOverview(QWidget):
                 title_row.addWidget(check, 0, Qt.AlignmentFlag.AlignTop)
                 name = PreviewLabel(item["name"], "ProjectMilestoneTitle")
                 title_row.addWidget(name, 1)
+                if can_edit_milestones and item.get("editable"):
+                    edit = link("编辑", lambda _checked=False, row=item: self.edit_milestone(row))
+                    edit.setAccessibleName("编辑里程碑：" + item["name"])
+                    title_row.addWidget(edit)
                 details.addLayout(title_row)
                 detail_text = " · ".join(value for value in (item.get("status", ""), item.get("date", "")) if value)
                 if detail_text: details.addWidget(label(detail_text, "ProjectRowMeta"))
@@ -458,21 +388,11 @@ class ProjectOverview(QWidget):
                 self.milestones_body.addLayout(line)
             self.milestones_body.addStretch(1)
         else:
-            self.empty(self.milestones_body, "暂无里程碑，进入里程碑页维护。" if milestones_exists else "尚未设置里程碑。")
-        self.clear(self.tasks_body)
-        tasks = checklist["tasks"]
-        self.tasks_title.setText(f"任务 · {len(tasks)}")
-        self.can_edit_tasks = project.get("state") not in {"archived", "unknown"}
-        self.tasks_card.has_tasks = bool(tasks)
-        self._render_task_group(self.tasks_body, tasks)
+            self.empty(self.milestones_body, "暂无里程碑。")
 
         self.clear(self.documents_body)
-        material_rows = project_documents or []
-        documents = [{"source": "document", "identity": row["relative"], "name": row["name"],
-                      "detail": "项目文件 · " + row["relative"]} for row in material_rows]
-        self.materials = documents
-        self.materials_title.setText(f"项目资料（{len(self.materials)}）")
-        for material in self.materials[:3]:
+        materials = project_documents or []
+        for material in materials[:3]:
             row = QFrame()
             row.setObjectName("ProjectMaterialRow")
             row_layout = QHBoxLayout(row)
@@ -483,35 +403,35 @@ class ProjectOverview(QWidget):
             row_layout.addWidget(badge)
             content = QVBoxLayout()
             content.setSpacing(2)
-            name = link(material["name"], lambda _=False, value=material: self.open_material(value))
+            name = link(material["name"], lambda _checked=False, value=material: self.open_document(value["relative"]))
             name.setObjectName("ProjectMaterialName")
             name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            name.setToolTip(material["name"] + "\n" + material["detail"])
+            name.setToolTip(material["relative"])
             content.addWidget(name)
-            detail = label("Markdown 文档" if material["identity"].lower().endswith(".md") else "项目文件", "ProjectMaterialMeta")
+            detail = label(" · ".join(value for value in (material["relative"].split("/", 1)[0], material.get("modified")) if value), "ProjectMaterialMeta")
             content.addWidget(detail)
             row_layout.addLayout(content, 1)
-            open_button = link("打开 →", lambda _=False, value=material: self.open_material(value))
+            open_button = link("打开 →", lambda _checked=False, value=material: self.open_document(value["relative"]))
             row_layout.addWidget(open_button)
             self.documents_body.addWidget(row)
-        if not self.materials:
-            self.empty(self.documents_body, "暂无项目文件。进入“资料”页上传文件。")
+        if not materials:
+            self.empty(self.documents_body, "暂无笔记或资料。")
 
         self.documents_body.addStretch(1)
 
         self.clear(self.activity_body)
-        recent = snapshot["recent"]
-        entries = re.findall(r"- \*\*(.*?)\*\*\s*\n\s*(.*?)(?=\n\s*- \*\*|\Z)", recent, re.S)
+        entries = snapshot.get("recent_entries", [])
         if entries:
-            for title, detail in entries[:2]:
+            for title, detail in entries:
                 row = QVBoxLayout(); row.setSpacing(1)
                 heading = PreviewLabel(title.strip(), "ProjectActivityTitle"); row.addWidget(heading)
-                body = PreviewLabel(detail.strip(), "TodayMuted"); row.addWidget(body)
+                if detail:
+                    row.addWidget(PreviewLabel(detail.strip(), "TodayMuted"))
                 row.setSpacing(5)
                 row.setContentsMargins(0, 0, 0, 12)
                 self.activity_body.addLayout(row)
         else:
-            self.empty(self.activity_body, recent)
+            self.empty(self.activity_body, "暂无按日期记录的项目交接。")
         agent_names = agents or []
         if agent_names:
             self.activity_body.addWidget(label("Agent · " + "、".join(agent_names), "TodayMuted"))
@@ -520,47 +440,42 @@ class ProjectOverview(QWidget):
 
     def _render_task_group(self, layout, tasks):
         if not tasks:
-            view = label("暂无任务", "ProjectTaskEmpty")
-            view.setWordWrap(True)
-            layout.addWidget(view)
-            layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+            self.empty(layout, "暂无待办任务。")
             return
-        for task in tasks[:3]:
-            row = QHBoxLayout(); row.setSpacing(8)
+        for task in tasks:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            identity = task.get("task_id")
             title = str(task.get("text") or task.get("title") or "（无标题任务）").strip()
-            view = label(title, "ProjectTaskText")
-            done = task.get("status") == "done" or task["done"]
-            view.setProperty("done", bool(done))
-            view.setWordWrap(True)
-            view.setMinimumHeight(18)
-            view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            view.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            view.setToolTip(title)
-            content = QVBoxLayout(); content.setSpacing(2)
-            content.addWidget(view)
-            if done:
-                completion_note = str(task.get("completion_note", "")).strip()
-                if completion_note:
-                    compact_note = completion_note.replace("\n", " · ")
-                    if len(compact_note) > 220:
-                        compact_note = compact_note[:217].rstrip() + "…"
-                    record = label("完成记录：" + compact_note, "TodayMuted")
-                    record.setWordWrap(True)
-                    record.setToolTip(completion_note)
-                    content.addWidget(record)
-            if task.get("due_date"):
-                content.addWidget(label(task["due_date"], "TodayMuted"))
-            row.addLayout(content, 1)
-            row.setAlignment(content, Qt.AlignmentFlag.AlignTop)
+            mutable = self.can_edit_tasks and bool(identity)
             check = QCheckBox()
-            check.setChecked(bool(task["done"]))
-            check.setEnabled(bool(task.get("task_id")))
-            check.setToolTip("修改任务完成状态" if task.get("task_id") else "请先导入旧任务")
-            if not getattr(self, "can_edit_tasks", False):
-                check.setEnabled(False)
-                check.setToolTip("项目只读，请先重新启用或检查项目状态。")
-            if task.get("task_id") and check.isEnabled():
-                check.toggled.connect(lambda checked, identity=task["task_id"]: self.toggle_task(identity, checked))
-            row.insertWidget(0, check, 0, Qt.AlignmentFlag.AlignTop)
+            check.setAccessibleName("完成任务：" + title)
+            check.setEnabled(mutable)
+            if mutable:
+                def complete(checked, identity=identity, control=check):
+                    if checked:
+                        control.blockSignals(True)
+                        control.setChecked(False)
+                        control.blockSignals(False)
+                        self.change_task(identity, "done")
+                check.toggled.connect(complete)
+            row.addWidget(check)
+            view = link(title, lambda _checked=False, identity=identity: self.edit_task(identity))
+            view.setObjectName("ProjectTaskText")
+            view.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            view.setToolTip(title)
+            view.setEnabled(mutable)
+            row.addWidget(view, 1)
+            if task.get("due_date"):
+                row.addWidget(label(task["due_date"], "TodayMuted"))
+            state = QToolButton()
+            active = task["status"] == "active"
+            state.setText("进行中" if active else "未开始")
+            state.setEnabled(mutable and not task.get("repeat"))
+            state.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            menu = QMenu(state)
+            menu.addAction("未开始", lambda _checked=False, identity=identity: self.change_task(identity, "planned"))
+            menu.addAction("进行中", lambda _checked=False, identity=identity: self.change_task(identity, "active"))
+            state.setMenu(menu)
+            row.addWidget(state)
             layout.addLayout(row)
-        layout.addStretch(1)

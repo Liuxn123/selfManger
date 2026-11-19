@@ -6,7 +6,6 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import quote
 
 from .domain import UserError
 from .project_skill_copies import skill_destination
@@ -270,9 +269,5 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
     files["任务/项目任务.md"] = render_project_task_backup(replacements["ID"], replacements["NAME"], [])
     rules = "\n\n" + render(selection["rules"]).strip() + "\n\n## selfManger项目配置\n\n"
     rules += "- 创建选择见 [.selfManger/config.json](.selfManger/config.json)。\n"
-    rules += "- 已选 Skills 见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)，仅在本轮相关且已获授权时按需读取；目标 Agent 的实际发现/加载行为需按支持范围验证。\n"
-    if selection["skills"]:
-        rules += "\n### 项目内 Skills\n\n已安装的项目级技能可由 Codex 与 Claude Code 按各自项目目录规则发现；请按本轮任务需要加载对应 SKILL.md，不要预先读取无关技能。\n"
-        for entry in selection["skills"]:
-            rules += f"- {entry['name']}：[阅读技能说明]({quote(skill_destination(entry) + '/SKILL.md')})。\n"
+    rules += "- Skills 创建记录见 [.selfManger/RESOURCES.md](.selfManger/RESOURCES.md)。当前项目副本位于 .agents/skills 和 .claude/skills，按已授权的本轮任务需要读取对应 SKILL.md。\n"
     return rules, files

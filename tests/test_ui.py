@@ -181,21 +181,21 @@ class UITests(unittest.TestCase):
                 time.sleep(0.005)  # Let Python workers run between Qt's synchronous test waits.
                 if predicate() and not self.window.jobs:
                     return
-            self.fail("Obsidian UI refresh did not complete: " + str({"rows": page.rows, "notes": page.notes_list.count(), "preview": page.notes_preview.toPlainText(), "tasks": [(t['title'], t['state'], t['result']) for t in self.store.tasks()[:8]]}))
+            self.fail("Obsidian UI refresh did not complete: " + str({"rows": page.rows, "notes": page.project_files.count(), "preview": page.project_file_preview.toPlainText(), "tasks": [(t['title'], t['state'], t['result']) for t in self.store.tasks()[:8]]}))
 
-        until(lambda: page.notes_list.count() == 1 and "实验笔记" in page.notes_preview.toPlainText())
-        page.documents.setCurrentIndex(1)
-        until(lambda: page.edit_note_button.isEnabled())
+        until(lambda: page.project_files.count() == 1 and "实验笔记" in page.project_file_preview.toPlainText())
+        page.documents.setCurrentWidget(page.project_material_page)
+        until(lambda: page.open_project_file_button.isEnabled())
         with patch("selfManger.ui.projects.QDesktopServices.openUrl", return_value=True) as opened:
-            page.edit_note_button.click()
+            page.open_project_file_button.click()
             until(lambda: opened.call_count == 1)
             params = parse_qs(urlparse(opened.call_args[0][0].toString()).query)
             entry = workspace.root / workspace.project(project["project_id"])["vault_entry"]
             self.assertEqual(params["path"], [str(entry / note["relative"])])
         marker = "fixture-external-note-edit-private"
         Path(note["path"]).write_text("# 外部编辑\n" + marker, encoding="utf-8")
-        page.refresh_notes_button.click()
-        until(lambda: marker in page.notes_preview.toPlainText())
+        page.refresh_project_files_button.click()
+        until(lambda: marker in page.project_file_preview.toPlainText())
         status = Path(project["directory"]) / "agent/STATUS.md"
         replacement = status.with_suffix(".tmp")
         replacement.write_text(status.read_text(encoding="utf-8").replace("status: active", "status: paused"), encoding="utf-8")
@@ -206,7 +206,7 @@ class UITests(unittest.TestCase):
         self.assertFalse(any(marker in t["result"] + t["log"] for t in self.store.tasks()))
         self.window.resize(960, 660)
         self.app.processEvents()
-        for control in (page.open_project_button, page.edit_note_button, page.new_note_button):
+        for control in (page.open_project_button, page.open_project_file_button, page.new_note_button):
             self.assertTrue(control.isVisible())
             self.assertGreater(control.width(), 65)
         for control in (page.open_project_button, page.archive_button):
@@ -226,15 +226,15 @@ class UITests(unittest.TestCase):
         page.filter.setCurrentIndex(1)
         page.refresh()
         deadline = time.monotonic() + 10
-        while (self.window.jobs or page.notes_list.count() != 1) and time.monotonic() < deadline:
+        while (self.window.jobs or page.project_files.count() != 1) and time.monotonic() < deadline:
             QTest.qWait(30)
             time.sleep(0.005)
-        page.documents.setCurrentIndex(1)
+        page.documents.setCurrentWidget(page.project_material_page)
         deadline = time.monotonic() + 10
-        while (self.window.jobs or page.notes_list.count() != 1) and time.monotonic() < deadline:
+        while (self.window.jobs or page.project_files.count() != 1) and time.monotonic() < deadline:
             QTest.qWait(30)
             time.sleep(0.005)
-        self.assertEqual(page.notes_list.count(), 1)
+        self.assertEqual(page.project_files.count(), 1)
         self.assertFalse(page.new_note_button.isEnabled())
         self.assertFalse(page.inline_note_button.isEnabled())
         self.assertFalse(page.edit_project_info_button.isEnabled())

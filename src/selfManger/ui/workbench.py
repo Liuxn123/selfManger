@@ -9,7 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidgetItem, QScrollArea, QMessageBox, QGridLayout, QDateEdit
 
 from ..domain import UserError
-from ..action_center import ActionCenter
+from ..action_center import ActionCenter, is_personal_action
 from ..dashboard_reminders import import_dashboard_reminders, review_reminders
 from ..project_workspaces import ProjectWorkspace
 from ..runtime import TaskContext
@@ -399,6 +399,9 @@ class TodayPage(MarkdownPage):
             self.edit_unified_task(task)
 
     def edit_unified_task(self, task):
+        if not is_personal_action(task):
+            self.window.project_page.open_project_task_dialog(task)
+            return
         self.window.navigation.setCurrentRow(self.window.PLAN)
         self.window.planning_page.open_editor(record=task)
 
@@ -445,21 +448,12 @@ class TodayPage(MarkdownPage):
             center = ActionCenter(self.window.store)
             document_report = center.documents.migrate_legacy_documents(context)
             report = {"day": selected_day.isoformat(), "tasks": [], "schedule": []}
-            priority_labels = {"high": "高", "medium": "中", "low": "低"}
-            for task in center.actions("today", day=selected_day):
-                entry = {"line": -1, "text": task["title"], "title": task["title"],
-                         "done": task["done"], "priority": priority_labels.get(task["priority"], ""),
-                         "time": task.get("scheduled_time", ""), "day": task["occurrence_day"], "planned_task_id": task["id"],
-                         "overdue_origin": task["due_date"] if task["overdue"] else None,
-                         "project_id": task["project_id"], "source": task["source"], "notes": task["notes"]}
-                entry["plan_title"] = task.get("plan_title", "")
-                entry["repeat"] = task.get("repeat", "")
-                report["tasks"].append(entry)
             context.checkpoint()
             week_start = selected_day - timedelta(days=selected_day.weekday())
             rhythm = center.rhythm(week_start, week_start + timedelta(days=6), today=date.today())
             projects, errors = [], []
             watches = []
+            project_scope = set()
             if root:
                 workspace = ProjectWorkspace(Path(root))
                 try:
@@ -475,11 +469,24 @@ class TodayPage(MarkdownPage):
                         doc = workspace.document(item["id"], "agent/STATUS.md")
                         projects.append({**item, **project_context(doc["text"], item["state"])})
                         watches.append(doc["path"])
+                        if item["state"] == "active":
+                            project_scope.add((str(workspace.root), item["id"]))
                     except (UserError, OSError):
                         errors.append(item["name"] + "：项目状态需要检查。")
                 watches += [str(workspace.registry_path), str(workspace.registry_path.parent)]
+            priority_labels = {"high": "高", "medium": "中", "low": "低"}
+            for task in center.actions("today", day=selected_day, workbench_projects=project_scope):
+                entry = {"line": -1, "text": task["title"], "title": task["title"],
+                         "done": task["done"], "priority": priority_labels.get(task["priority"], ""),
+                         "time": task.get("scheduled_time", ""), "day": task["occurrence_day"], "planned_task_id": task["id"],
+                         "overdue_origin": task["due_date"] if task["overdue"] else None,
+                         "project_id": task["project_id"], "source": task["source"], "notes": task["notes"]}
+                entry["plan_title"] = task.get("plan_title", "")
+                entry["repeat"] = task.get("repeat", "")
+                report["tasks"].append(entry)
             reminders = review_reminders(center, selected_day)
-            return {"daily": report, "projects": projects, "errors": errors, "watches": watches,
+            return {"daily": report, "projects": projects, "project_scope": project_scope,
+                    "errors": errors, "watches": watches,
                     "reminders": reminders, "longterm_plans": [item for item in center.plans()
                         if item["status"] in {"planned", "active"}],
                     "rhythm": rhythm, "plan_errors": document_report["errors"],
@@ -490,6 +497,7 @@ class TodayPage(MarkdownPage):
         if not self.matches_day(report["daily"]):
             return
         self.projects = report["projects"]
+        self.workbench_projects = report.get("project_scope", set())
         self.longterm_plans = report.get("longterm_plans", [])
         self.render_rhythm(report.get("rhythm", []))
         self.render_daily(report["daily"], report.get("reminders", []), report.get("plan_errors", []),
@@ -682,7 +690,22 @@ class TodayPage(MarkdownPage):
             return
         identity = target[1]
         row = item.data(ROW_DATA) or {}
-        operation = lambda context: ActionCenter(self.window.store).complete(identity, done, row.get("day"))
+        root = self.window.service.project_workspace_root()
+
+        def operation(context):
+            center = ActionCenter(self.window.store)
+            task = self.window.store.planned_task(identity)
+            if not task or is_personal_action(task):
+                return center.complete(identity, done, row.get("day"))
+            if not root or task["due_date"] != row.get("day"):
+                raise UserError("项目任务的安排已变化，请刷新今日工作台。")
+            workspace = ProjectWorkspace(Path(root))
+            if task["project_root"] != str(workspace.root):
+                raise UserError("项目工作区已变化，请刷新今日工作台。")
+            project_id = task["project_id"]
+            workspace.require_active_project(project_id)
+            center.set_project_task_status(identity, "done" if done else "planned", expected=task)
+            return center.sync_project_task_backup(workspace, project_id, context)
         self.task_save_refreshed = False
         def saved(_):
             self.task_save_refreshed = True
@@ -696,6 +719,7 @@ class TodayPage(MarkdownPage):
 
     def reorder_action(self, source, target, after):
         day = self.day
+        project_scope = getattr(self, "workbench_projects", set())
         self.task_save_refreshed = False
         self.set_lists_enabled(False)
         def saved(_):
@@ -703,7 +727,8 @@ class TodayPage(MarkdownPage):
             self.refresh()
             self.window.planning_page.refresh()
         self.window.submit(None, "调整今日行动顺序",
-            lambda context: ActionCenter(self.window.store).reorder_today(source, target, day, after),
+            lambda context: ActionCenter(self.window.store).reorder_today(
+                source, target, day, after, workbench_projects=project_scope),
             saved, persist_result=False)
         QTimer.singleShot(400, self.enable_tasks)
 

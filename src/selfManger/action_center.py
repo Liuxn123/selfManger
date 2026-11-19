@@ -195,6 +195,18 @@ class ActionCenter:
         return self.store.update_planned_task(identity, clean_values)
 
     @atomic_action
+    def schedule_project_task_today(self, expected: dict) -> dict:
+        current = self.store.planned_task(expected["id"])
+        if not current or any(current[key] != expected.get(key) for key in current):
+            raise UserError("任务已被其他操作修改，请刷新后再安排。")
+        if current["status"] == "done" or current["id"] in self.rules():
+            raise UserError("只有未完成的非周期任务可以安排到今天。")
+        values = {**current, "due_date": date.today().isoformat(), "_expected": current}
+        if is_personal_action(current):
+            return self.save_action(values, current["id"])
+        return self.save_project_task(values, current["id"], expected=current)
+
+    @atomic_action
     def save_review(self, values: dict, identity: str | None = None) -> dict:
         self.ensure_not_deleted("review", identity)
         period_type = values.get("period_type")
@@ -338,7 +350,8 @@ class ActionCenter:
         return result
 
     def actions(self, view="all", *, day: date | None = None, plan_id=None,
-                project_id=None, project_root=None, query="", status="all") -> list[dict]:
+                project_id=None, project_root=None, query="", status="all",
+                workbench_projects=None) -> list[dict]:
         day = day or date.today()
         rules = self.rules()
         plans = {item["id"]: item for item in self.plans()}
@@ -348,7 +361,9 @@ class ActionCenter:
         tasks = self.store.planned_tasks(project_id=project_id, project_root=project_root, goal_id=plan_id)
         for task in tasks:
             if not is_personal_action(task):
-                continue
+                if (view != "today" or not workbench_projects or task["due_date"] != day.isoformat()
+                        or (task["project_root"], task["project_id"]) not in workbench_projects):
+                    continue
             rule = rules.get(task["id"])
             dates = [task["due_date"]]
             if rule:
@@ -401,9 +416,10 @@ class ActionCenter:
         return result
 
     @atomic_action
-    def reorder_today(self, source: str, target: str, day: date, after: bool = False) -> list[str]:
+    def reorder_today(self, source: str, target: str, day: date, after: bool = False,
+                      *, workbench_projects=None) -> list[str]:
         """Move pending actions without changing their dates or check-in state."""
-        rows = self.actions("today", day=day)
+        rows = self.actions("today", day=day, workbench_projects=workbench_projects)
         by_id = {row["id"]: row for row in rows}
         if (source not in by_id or target not in by_id or by_id[source]["done"] or by_id[target]["done"]
                 or by_id[source]["overdue"] != by_id[target]["overdue"]):
@@ -414,7 +430,7 @@ class ActionCenter:
                    if not row["done"] and row["overdue"] == by_id[source]["overdue"]]
         visible.remove(source)
         visible.insert(visible.index(target) + int(after), source)
-        valid = {task["id"] for task in self.store.planned_tasks() if is_personal_action(task)}
+        valid = {task["id"] for task in self.store.planned_tasks()}
         saved = self.store.setting("daily_action_order", [])
         # Seed from the displayed order; retain hidden days and completed actions.
         order = list(dict.fromkeys(identity for identity in [*saved, *by_id] if identity in valid))

@@ -131,7 +131,7 @@ class WorkbenchUITests(unittest.TestCase):
         self.assertEqual(page.selected()['state'], 'archived')
         self.assertEqual(page.selected()['directory'], created['directory'])
         self.assertEqual(payload.read_text(encoding='utf-8'), '保留资料')
-        self.assertFalse(page.task_add_buttons["tasks"].isEnabled())
+        self.assertFalse(page.task_add_button.isEnabled())
         with patch.object(UnifiedTaskDialog, 'exec') as opened:
             page.create_shared_task()
             opened.assert_not_called()
@@ -190,7 +190,7 @@ class WorkbenchUITests(unittest.TestCase):
         with patch.object(QFileDialog, 'getExistingDirectory', return_value='') as chooser:
             page.new_button.click()
             chooser.assert_called_once()
-        for button in (page.edit_project_info_button, page.task_add_buttons["tasks"]):
+        for button in (page.edit_project_info_button, page.task_add_button):
             self.assertFalse(button.isEnabled())
 
     def test_empty_workspace_can_select_existing_project_workspace(self):
