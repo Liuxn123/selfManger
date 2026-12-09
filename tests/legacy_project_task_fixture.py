@@ -201,7 +201,7 @@ def preview_legacy_project_task_import(store: Store, workspace: ProjectWorkspace
     if project_task_documents_imported(store, workspace, identity):
         return {"added": 0, "changed": 0, "ignored": 0, "token": "", "already_imported": True}
     project, documents, parsed = _read_documents(store, workspace, identity, context)
-    if lifecycle_state(workspace.read(workspace.path(project["path"] + "/agent/STATUS.md"))) == "archived":
+    if lifecycle_state(workspace.read(workspace.path(project["path"] + "/" + workspace.status_relative(project)))) == "archived":
         raise UserError("归档项目为只读，请先重新启用。")
     existing, deleted, deleted_goals = _task_state(store, parsed)
     added = changed = ignored = 0
@@ -230,7 +230,7 @@ def import_legacy_project_task_documents(store: Store, workspace: ProjectWorkspa
     if project_task_documents_imported(store, workspace, identity):
         return {"project_id": identity, "imported": 0, "already_imported": True}
     project = workspace.project(identity)
-    if lifecycle_state(workspace.read(workspace.path(project["path"] + "/agent/STATUS.md"))) == "archived":
+    if lifecycle_state(workspace.read(workspace.path(project["path"] + "/" + workspace.status_relative(project)))) == "archived":
         raise UserError("归档项目为只读，请先重新启用。")
     imported = 0
     with project_task_transaction(store, workspace, identity):

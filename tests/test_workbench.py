@@ -152,23 +152,23 @@ class WorkbenchTests(unittest.TestCase):
         project = workspace.create("兼容项目", "验证既有规范", False, context)
         identity = project["project_id"]
         registry = workspace.registry_path.read_bytes()
-        status = workspace.document(identity, "agent/STATUS.md")["text"]
+        status = workspace.document(identity, "PLAN.md")["text"]
         self.assertEqual(project_context(status)["phase"], "刚创建")
         original = status.replace("project_id:", "# 人工注释\ncustom: 保留\nresources: [prompt-id]\nproject_id:")
-        original = original.replace("- 当前阶段：刚创建", "- 当前阶段：实验探索。")
-        workspace.save_document(identity, "agent/STATUS.md", original, status, context)
-        updated = workspace.document(identity, "agent/STATUS.md")["text"]
+        original = original.replace("- **当前阶段**：刚创建", "- **当前阶段**：实验探索。")
+        workspace.save_document(identity, "PLAN.md", original, status, context)
+        updated = workspace.document(identity, "PLAN.md")["text"]
         self.assertIn("# 人工注释\ncustom: 保留", updated)
         self.assertNotIn("resources", project_context(updated))
         self.assertEqual(project_context(updated)["phase"], "实验探索")
         self.assertEqual(workspace.registry_path.read_bytes(), registry)
         append_stage(workspace, identity, "实验探索", stage_template("实验探索") + "\n验证结果：人工记录", context)
-        handoff = workspace.document(identity, "agent/HANDOFF.md")["text"]
+        handoff = workspace.document(identity, "PROGRESS.md")["text"]
         self.assertEqual(len(summaries(handoff)), 1)
         self.assertIn("人工记录", summaries(handoff)[0])
         self.assertFalse(list(Path(project["directory"]).rglob("SUMMARY.md")))
         workspace.set_archived(identity, True, context)
-        self.assertEqual(project_context(workspace.document(identity, "agent/STATUS.md")["text"])["phase"], "实验探索")
+        self.assertEqual(project_context(workspace.document(identity, "PLAN.md")["text"])["phase"], "实验探索")
         with self.assertRaises(UserError):
             append_stage(workspace, identity, "实验探索", stage_template("实验探索"), context)
 

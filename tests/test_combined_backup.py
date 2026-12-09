@@ -74,7 +74,7 @@ class CombinedBackupTests(unittest.TestCase):
         manifest = json.loads((target / "overall-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["database_schema"], self.store.SCHEMA_VERSION)
         self.assertEqual((target / "markdown/personal/今日.md").read_text(encoding="utf-8"), "今日计划")
-        self.assertTrue((target / "markdown/projects" / self.created["project_id"] / "agent/STATUS.md").is_file())
+        self.assertTrue((target / "markdown/projects" / self.created["project_id"] / "PLAN.md").is_file())
         self.assertFalse(any(".worktrees" in path.parts for path in (target / "markdown/projects").rglob("*.md")))
         self.assertFalse(list(target.rglob("attachment.bin")))
         with self.assertRaisesRegex(UserError, "隔离"):
@@ -237,7 +237,7 @@ class CombinedBackupTests(unittest.TestCase):
         workspace = ProjectWorkspace(destination / "workspace")
         project = workspace.registry()["projects"][0]
         new_project_root = workspace.path(project["path"])
-        self.assertTrue((new_project_root / "agent/STATUS.md").is_file())
+        self.assertTrue((new_project_root / "PLAN.md").is_file())
         self.assertEqual(archives.path_token(restored_root / "manager.sqlite3.recovered"), original_database_hash)
         with self.assertRaisesRegex(UserError, "隔离"):
             Store(restored_root)

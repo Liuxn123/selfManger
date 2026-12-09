@@ -63,9 +63,7 @@ class ProjectInitializationPanel(QTabWidget):
             label_text = {"agent": "Agent 文档", "任务": "任务备份", "文档": "项目文档"}.get(name, name)
             checkbox = QCheckBox(label_text)
             checkbox.setChecked(name in self.project_layout["vault_subdirs"])
-            checkbox.setEnabled(name != "agent")
-            checkbox.setToolTip("agent 是项目入口必需目录。" if name == "agent" else
-                                "仅创建目录联接，不复制文件；源码、数据、依赖和构建产物不接入 Obsidian。")
+            checkbox.setToolTip("仅创建目录联接，不复制文件；源码、数据、依赖和构建产物不接入 Obsidian。")
             self.vault_directory_checks[name] = checkbox
             check_row.addWidget(checkbox)
         check_row.addStretch(1)

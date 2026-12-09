@@ -1,33 +1,109 @@
-"""Deterministic document bodies for newly created projects (2026-11-v1)."""
+"""Minimal Agent-native project templates (2026-12-v2): AGENTS.md + CLAUDE.md + PLAN.md + PROGRESS.md + Skill."""
+from __future__ import annotations
+
+BUILTIN_WORKFLOW_SKILL_NAME = "project-workflow"
+
+BUILTIN_WORKFLOW_SKILL = """---
+name: project-workflow
+description: On-demand project planning alignment, re-planning review, and milestone acceptance workflows for this repository.
+---
+
+# Project Workflow Skill
+
+只在以下三种场景按需加载本技能，日常开发直接遵循根目录 `AGENTS.md` 即可。
+
+## 1. 新项目规划对齐（当 `PLAN.md` 规划状态为「草案」时）
+
+1. 阅读 `AGENTS.md` 与 `PLAN.md` 中的目标，区分「用户明确要求」「已核实事实」「待确认假设」。
+2. 能从现有文件核实的自行核实；只向用户提出影响方向的关键问题。
+3. 输出精炼规划摘要并请用户明确确认：目标、范围与不做事项、核心里程碑及验收条件、近期前 3 项任务、待确认假设。
+4. 仅当用户明确同意（如“确认”“就这样”）后：
+   - 补全 `AGENTS.md` 中的 Commands / Architecture；
+   - 更新 `PLAN.md`（规划状态改为 `已确认`，写明确认日期，补全里程碑与任务，将 `T-001` 标为完成）。
+5. 未获确认前不修改业务代码。
+
+## 2. 项目盘点与重规划
+
+1. 对照 `PLAN.md` 与项目实际代码、文档和运行结果，列出差距（已完成未记录、已记录未完成、目标或范围变化）。
+2. 给出调整后的规划摘要请用户确认；确认前不修改业务代码。
+3. 确认后更新 `PLAN.md`，保留已完成任务记录，并将盘点结论追加到 `PROGRESS.md`。
+
+## 3. 阶段验收
+
+1. 逐项对照 `PLAN.md` 中目标里程碑的验收条件，检查真实证据（文件、测试命令输出、运行结果）。
+2. 输出每项条件的结论、证据与缺口，将验收记录追加至 `PROGRESS.md`。
+3. 里程碑改为「已验收」须经用户明确同意；验收期间不修改业务代码。
+"""
 
 DOCUMENT_BODIES = {
-    "README.md": """# 接续导航
+    "AGENTS.md": """# {{ID}} — {{NAME}}
 
-约定版本：2026-11-v1
+> 约定版本：2026-12-v2 · 路径：`{{PATH}}` · Obsidian：`{{VAULT}}`
 
-新接手者按此顺序读取：
+## Project
 
-1. 项目根目录 AGENTS.md：规则、边界、授权、开发规范
-2. agent/PROJECT.md：稳定背景
-3. agent/MEMORY.md：已验证的长期决策与经验
-4. agent/STATUS.md：当前阶段、规划状态、阻塞
-5. agent/TASKS.md：下一步行动的唯一来源
-6. agent/HANDOFF.md：只读最近两条或末尾 120 行，了解上一轮事实与证据
-7. agent/MILESTONES.md：判断阶段成果或做阶段验收时读取
-8. 业务资料：按本轮需要读取
+- **目标**：{{GOAL}}
+- **类型 / 技术栈**：{{PROJECT_TYPE}} / {{TECHNOLOGY_STACK}}
 
-各文件职责：
+## Commands
 
-| 文件 | 保存什么 | 不保存什么 |
-|---|---|---|
-| PROJECT.md | 目标、类型、技术栈、目录、运行方式、架构边界 | 进度、待办 |
-| MEMORY.md | 经过验证的长期决策与经验 | 推测、计划 |
-| STATUS.md | 当前阶段、规划状态、阻塞 | 任务明细、下一步清单 |
-| TASKS.md | Agent 执行任务、顺序、验收条件、状态、证据 | 业务任务 |
-| MILESTONES.md | 阶段成果与验收条件 | 具体执行步骤 |
-| HANDOFF.md | 当轮实际改动、验证证据、未完成事实 | 下一步清单 |
+- Install: `待补`
+- Run: `待补`
+- Test: `待补`
+- Lint / Typecheck: `待补`
 
-业务任务以 selfManger 应用（SQLite）为准；任务/项目任务.md 是自动生成的快照，不直接修改。
+## Architecture
+
+- **目录**：{{DIRECTORY_DESCRIPTION}}
+- **核心文件**：`AGENTS.md`（规则与命令）、`PLAN.md`（阶段、里程碑与任务）、`PROGRESS.md`（进展与验证证据）。
+- **按需工作流**：规划对齐、项目盘点与阶段验收见内置技能 `project-workflow`（`.agents/skills/project-workflow/SKILL.md`）。
+
+## Boundaries
+
+- **Always**：先读现有代码，只改本轮范围；改动后按风险验证；任务与进度维护在 `PLAN.md`，实质改动与证据追加到 `PROGRESS.md`。
+- **Ask First**：`PLAN.md` 规划状态为「草案」时先与用户确认规划摘要再实施；变更目标、范围、数据结构或新增依赖前先确认。
+- **Never**：未经明确授权不自动提交、推送或发布；不读写凭据；不覆盖用户原文，不修改 `任务/项目任务.md` 快照。
+
+## Gotchas
+
+- （暂无；只记录已验证的长期决策与踩坑经验）
+""",
+    "CLAUDE.md": """# {{NAME}}
+
+@AGENTS.md
+@PLAN.md
+""",
+    "PLAN.md": """# {{NAME}} 计划
+
+- **当前阶段**：刚创建
+- **规划状态**：草案
+- **阻塞**：无
+
+## 里程碑
+
+| 编号 | 阶段成果 | 验收条件 | 目标日期 | 状态 | 验收证据 |
+|---|---|---|---|---|---|
+
+## 任务
+
+- [ ] `T-001` 核对目标、范围和验收条件，按 `project-workflow` 技能与用户确认规划后更新本文件
+""",
+    "PROGRESS.md": """# {{NAME}} 进展记录
+
+> 只追加当轮实际改动、验证证据与未完成项；新会话按需只读末尾。
+
+## {{DATE}} — 项目初始化
+
+- 创建目录：{{CREATED_DIRECTORIES}}
+- 初始文件：`AGENTS.md`、`CLAUDE.md`、`PLAN.md`、`PROGRESS.md`、内置技能 `project-workflow`
+- 复制 Skills：{{COPIED_SKILLS}}
+- 待办：按 `PLAN.md` 的 `T-001` 核对目标并确认规划
+""",
+    # Legacy templates retained only for on-demand backward compatibility with pre-v2 projects.
+    "MILESTONES.md": """# 里程碑
+
+| 编号 | 阶段成果 | 验收条件 | 目标日期 | 状态 | 验收证据 |
+|---|---|---|---|---|---|
 """,
     "PROJECT.md": """# 项目背景
 
@@ -38,134 +114,12 @@ DOCUMENT_BODIES = {
 - 技术栈：{{TECHNOLOGY_STACK}}
 - 创建日期：{{DATE}}
 
-## 项目目标（用户创建时填写，原文）
+## 项目目标
 
 {{GOAL}}
-
-## 目录说明
-
-{{DIRECTORY_DESCRIPTION}}
-
-## 运行与构建方式
-
-待补
-
-## 架构与边界
-
-待补
-
-## 开发规范
-
-以 [AGENTS.md](../AGENTS.md) 为准，避免重复维护。
-
-> 说明：标注「待补」的内容尚未核实，Agent 确认后再填写，不得推测填充。
-""",
-    "STATUS.md": """# 当前状态
-
-## 当前状态
-
-- 当前阶段：刚创建
-- 规划状态：草案
-- 规划确认记录：无
-- 阻塞：无
-- 行动入口：[TASKS.md](TASKS.md)
-- 最后更新：{{DATE}}
-
-## 字段取值说明（只能使用下列值）
-
-- 当前阶段：刚创建 / 规划中 / 实施中 / 验收中 / 已完成 / 暂停
-- 规划状态：草案 / 已确认
-- 规划确认记录：「无」，或「日期 + 用户确认依据」，格式为「YYYY-MM-DD 用户明确确认的规划摘要及依据」
-
-## 状态变更规则
-
-- 规划状态只有在用户明确确认规划后才能改为「已确认」。
-- 重大变更（目标、范围、验收条件）未获用户确认前，规划状态改回「草案」并在 HANDOFF.md 说明原因。
-- 本文件不写「下一步」，只引用 TASKS.md 的任务编号。
-""",
-    "TASKS.md": """# Agent 执行任务
-
-> 本文件只记录 Agent 的执行事项。业务任务见 selfManger 应用，不在此重复。
-> 本文件是「下一步行动」的唯一来源。
-> 规划状态及确认依据只读取 [STATUS.md](STATUS.md)，不在本文件复制。
-
-任务状态只能取：待办 / 进行中 / 待用户确认 / 阻塞 / 已完成
-任务按清单顺序执行；「可执行」指状态为「待办」或「进行中」且无阻塞。
-
----
-
-### T-001 核对目标、范围和验收条件，形成近期规划
-
-- 所属里程碑：无
-- 状态：待办
-- 验收条件：
-  1. 已核对 PROJECT.md 中的目标，并区分了「用户明确要求」「已核实事实」「待确认假设」。
-  2. 已向用户展示规划摘要（目标、范围与不做事项、验收条件、阶段里程碑、近期任务前 3 项、待确认假设）。
-  3. 用户已明确同意该摘要。
-  4. PROJECT.md、MILESTONES.md、TASKS.md 已按确认内容补全（里程碑状态按确认结果更新）。
-  5. STATUS.md 的规划状态已改为「已确认」，并写入规划确认记录。
-- 完成规则：第 1、2 项完成但用户尚未确认时，状态为「待用户确认」，不得标为「已完成」。
-- 证据：无
-""",
-    "MILESTONES.md": """# 里程碑
-
-> 创建时规划为草案，不预填通用阶段；当前规划状态以 STATUS.md 为准。
-> 里程碑状态只能取：草案 / 未开始 / 进行中 / 已验收
-
-| 编号 | 阶段成果 | 验收条件 | 目标日期 | 状态 | 验收证据 |
-|---|---|---|---|---|---|
-
-规则：
-- 里程碑须经用户确认后才能由「草案」改为「未开始」。
-- 「已验收」须有证据，并经用户同意。
-- 任务通过「所属里程碑」字段引用里程碑编号。
-""",
-    "HANDOFF.md": """# 交接记录
-
-> 只记录当轮实际发生的事实与证据，不列下一步清单。需要说明后续行动时，引用 TASKS.md 的任务编号。
-> 新记录追加在最下方。
-
-## {{DATE}} 项目创建
-
-- 实际创建：{{CREATED_DIRECTORIES}}
-- 已写入：AGENTS.md、CLAUDE.md、agent/ 下各管理文件
-- 已复制 Skills：{{COPIED_SKILLS}}
-- 未验证：目标与范围尚未核对；规划为草案；运行环境未检查
-- 相关任务：T-001
-
 """,
     "MEMORY.md": """# 长期记忆
 
-> 只记录经过验证、长期有效的决策与经验。没有就保持空白，不填推测。
-> 每条格式：日期 | 决策或经验 | 验证依据
-
 （暂无）
-""",
-    "CLAUDE.md": """# {{NAME}} Agent 入口
-
-遵守项目规则，再按 agent/README.md 接续。
-
-@AGENTS.md
-@agent/README.md
-
-""",
-    "AGENTS.md": """# {{ID}} — {{NAME}} 项目规则
-
-- 项目真实目录：`{{PATH}}`。
-- Obsidian 入口：`{{VAULT}}`。
-- 阅读顺序唯一入口：[agent/README.md](agent/README.md)。
-- 项目之间隔离；保留原文与用户修改，不读写凭据。
-
-## 任务与记录
-
-- Agent 执行事项以 agent/TASKS.md 为准，它是下一步行动的唯一来源。
-- 应用业务任务以 selfManger 的 SQLite 为准；任务/项目任务.md 是自动生成的快照，不直接修改。
-- 状态字段只使用 agent/ 模板中规定的取值；生命周期沿用 STATUS 的 frontmatter status。
-
-## 授权
-
-- 提交与合并：未授权，不自动提交；如用户明确授权，以其授权范围为准。
-- 通用提示词中的提交相关表述以项目已有授权为准；不自动推送或发布。
-
 """,
 }

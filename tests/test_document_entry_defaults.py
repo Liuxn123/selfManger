@@ -36,12 +36,11 @@ class DocumentDefaultTests(unittest.TestCase):
         for name in DEFAULT_VAULT_SUBDIRS:
             self.assertTrue(linked(entry / name))
             self.assertEqual((entry / name).resolve(), (real / name).resolve())
-        for name in ("MILESTONES.md",):
-            self.assertTrue((entry / "agent" / name).is_file())
-            self.assertEqual(project_uri(self.workspace, item["id"], "agent/" + name)["path"], str(entry / "agent" / name))
-        self.assertTrue((entry / "agent" / "TASKS.md").is_file())
-        self.assertFalse((entry / "agent" / "TASKS-AI.md").exists())
-        self.assertFalse((entry / "agent" / "TASKS-MANUAL.md").exists())
+        self.assertTrue((real / "AGENTS.md").is_file())
+        self.assertTrue((real / "PLAN.md").is_file())
+        self.assertTrue((real / "PROGRESS.md").is_file())
+        self.assertFalse((real / "agent").exists())
+        self.assertEqual(project_uri(self.workspace, item["id"], "任务/项目任务.md")["path"], str(entry / "任务/项目任务.md"))
         self.assertIn("任务清单", (entry / "README.md").read_text(encoding="utf-8"))
 
     def test_archive_resume_preserve_source_and_edited_entry_readme(self):
@@ -63,7 +62,7 @@ class DocumentDefaultTests(unittest.TestCase):
 
     def test_archive_index_failure_rolls_back_status_and_keeps_document_entry(self):
         project, item, entry = self.make()
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        status = Path(project["directory"]) / "PLAN.md"
         before = status.read_bytes()
         real_write = self.workspace.write
         def failed_index(path, text, expected=None):
@@ -93,11 +92,11 @@ class DocumentDefaultTests(unittest.TestCase):
 
     def test_incorrect_child_target_blocks_archive_without_status_change(self):
         project, item, entry = self.make()
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        status = Path(project["directory"]) / "PLAN.md"
         before = status.read_bytes()
         (entry / "文档").rename(entry / "文档-original")
         other = self.workspace.create("其他目标", "不触及它", False, self.context)
-        self.workspace._link(item["vault_entry"] + "/文档", Path(other["directory"]) / "agent")
+        self.workspace._link(item["vault_entry"] + "/文档", Path(other["directory"]) / "文档")
         with self.assertRaises(UserError):
             self.workspace.set_archived(item["id"], True, self.context)
         self.assertEqual(status.read_bytes(), before)

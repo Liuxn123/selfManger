@@ -466,7 +466,7 @@ class TodayPage(MarkdownPage):
                     if item["state"] == "archived" or item.get("legacy"):
                         continue
                     try:
-                        doc = workspace.document(item["id"], "agent/STATUS.md")
+                        doc = workspace.document(item["id"], workspace.status_relative(item))
                         projects.append({**item, **project_context(doc["text"], item["state"])})
                         watches.append(doc["path"])
                         if item["state"] == "active":

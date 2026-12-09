@@ -137,11 +137,11 @@ class NavigationResponsivenessTests(unittest.TestCase):
         with patch.object(ProjectWorkspace, "read", staticmethod(read)):
             snapshot = self.workspace.read_snapshot()
             for _ in range(3):
-                snapshot.document(self.project["id"], "agent/STATUS.md")
+                snapshot.document(self.project["id"], "PLAN.md")
                 snapshot.milestones_document(self.project["id"])
         self.assertEqual(len(reads), 1)
         window = self.open_window()
-        path = self.workspace.root / self.project["path"] / "agent/STATUS.md"
+        path = self.workspace.root / self.project["path"] / "PLAN.md"
         path.write_text(path.read_text(encoding="utf-8") + "\n## 当前进展\n外部编辑的新进展\n", encoding="utf-8")
         window.project_page.refresh()
         self.settle()

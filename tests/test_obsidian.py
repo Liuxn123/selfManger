@@ -88,17 +88,17 @@ class ObsidianTests(unittest.TestCase):
         project = self.workspace.create("无入口", "保持例外", False, self.context)
         before = self.workspace.registry_path.read_bytes()
         with self.assertRaisesRegex(UserError, "没有 Obsidian 入口"):
-            project_uri(self.workspace, project["project_id"], "agent/STATUS.md")
+            project_uri(self.workspace, project["project_id"], "PLAN.md")
         (Path(project["directory"]) / ".obsidian").mkdir()
-        report = project_uri(self.workspace, project["project_id"], "agent/STATUS.md")
-        self.assertEqual(report["path"], str(Path(project["directory"]) / "agent/STATUS.md"))
+        report = project_uri(self.workspace, project["project_id"], "PLAN.md")
+        self.assertEqual(report["path"], str(Path(project["directory"]) / "PLAN.md"))
         self.assertEqual(self.workspace.registry_path.read_bytes(), before)
 
     def test_manual_index_text_survives_external_status_refresh(self):
         project = self.workspace.create("状态联动", "索引刷新", False, self.context)
         index = self.workspace.root / "myself/03-项目/项目总览.md"
         index.write_text(index.read_text(encoding="utf-8") + "\n人工导航保留\n", encoding="utf-8")
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        status = Path(project["directory"]) / "PLAN.md"
         status.write_text(status.read_text(encoding="utf-8").replace("status: active", "status: paused"), encoding="utf-8")
         self.workspace.refresh_indexes(self.context)
         self.assertIn("| paused |", index.read_text(encoding="utf-8"))
@@ -110,9 +110,9 @@ class ObsidianTests(unittest.TestCase):
         identity = project["project_id"]
         source = Path(project["directory"]) / "文档/说明 # [初版].pdf"
         source.write_bytes(b"test original")
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        status = Path(project["directory"]) / "PLAN.md"
         report = save_project_file_shortcuts(
-            self.workspace, identity, ["README.md", "agent/STATUS.md", "文档/" + source.name], None)
+            self.workspace, identity, ["README.md", "PLAN.md", "文档/" + source.name], None)
         shortcut = Path(report["path"])
         entry = self.workspace.root / self.workspace.project(identity)["vault_entry"]
         saved = project_file_shortcuts(self.workspace, identity)
@@ -128,7 +128,7 @@ class ObsidianTests(unittest.TestCase):
         self.workspace.set_archived(identity, False, self.context)
         self.assertTrue(entry.exists())
         self.assertTrue(alias.samefile(source))
-        self.assertTrue((shortcut / "agent/STATUS.md").samefile(status))
+        self.assertTrue((shortcut / "PLAN.md").samefile(status))
         save_project_file_shortcuts(self.workspace, identity, ["README.md"], saved["original"])
         updated = project_file_shortcuts(self.workspace, identity)
         self.assertEqual(updated["files"], ["README.md"])
@@ -159,7 +159,7 @@ class ObsidianTests(unittest.TestCase):
         note.write_text("先创建", encoding="utf-8")
 
         report = project_file_shortcuts(self.workspace, identity)
-        self.assertEqual({row["name"] for row in report["existing"]}, {"agent/", "笔记/", "任务/", "文档/"})
+        self.assertEqual({row["name"] for row in report["existing"]}, {"笔记/", "任务/", "文档/"})
         entry = self.workspace.root / self.workspace.project(identity)["vault_entry"]
         self.assertTrue(all(Path(row["path"]).parent == entry for row in report["existing"]))
 
@@ -230,21 +230,21 @@ class ObsidianTests(unittest.TestCase):
         self.workspace.set_archived(identity, True, self.context)
         self.assertFalse(entry.exists())
         self.assertFalse(shortcut.exists())
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        status = Path(project["directory"]) / "PLAN.md"
         before = self.workspace.read(status)
         self.workspace.write(status, replace_state(before, "active"), before)
         with self.workspace.lock("SyncVaultEntries"):
             report = self.workspace.sync_vault_entries(self.context, only_identity=identity)
         self.assertEqual(report, {"hidden_count": 0, "restored_count": 1, "errors": []})
-        self.assertTrue((entry / "agent/STATUS.md").samefile(status))
+        self.assertTrue((entry / "任务/项目任务.md").samefile(Path(project["directory"]) / "任务/项目任务.md"))
         self.assertTrue((shortcut / "README.md").samefile(Path(project["directory"]) / "README.md"))
         self.assertIn(identity, (entry.parent / "项目总览.md").read_text(encoding="utf-8"))
 
     def test_shortcuts_are_restored_if_project_entry_cannot_be_hidden(self):
         project = self.workspace.create("归档回退", "模拟 Vault 入口操作失败", True, self.context)
         identity = project["project_id"]
-        report = save_project_file_shortcuts(self.workspace, identity, ["agent/STATUS.md"], None)
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        report = save_project_file_shortcuts(self.workspace, identity, ["PLAN.md"], None)
+        status = Path(project["directory"]) / "PLAN.md"
         previous = status.read_bytes()
         original_set_link = self.workspace._set_vault_entry_link
 
@@ -256,7 +256,7 @@ class ObsidianTests(unittest.TestCase):
         with patch.object(self.workspace, "_set_vault_entry_link", side_effect=fail_hide):
             with self.assertRaisesRegex(UserError, "模拟入口被占用"):
                 self.workspace.set_archived(identity, True, self.context)
-        self.assertTrue((Path(report["path"]) / "agent/STATUS.md").samefile(status))
+        self.assertTrue((Path(report["path"]) / "PLAN.md").samefile(status))
         self.assertEqual(status.read_bytes(), previous)
         self.assertIn("归档回退", (self.workspace.root / "myself/03-项目/项目总览.md").read_text(encoding="utf-8"))
 

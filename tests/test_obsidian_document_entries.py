@@ -22,9 +22,10 @@ from selfManger.ui.theme import setup_theme
 
 def document_project(workspace):
     project = workspace.create("文档入口", "只接文档和任务", False, TaskContext(),
-                               initialization={"vault_subdirs": ["agent", "任务"]})
+                               initialization={"vault_subdirs": ["文档", "任务"]})
     registry = workspace.registry()
     item = next(row for row in registry["projects"] if row["id"] == project["project_id"])
+    (Path(project["directory"]) / "agent").mkdir(exist_ok=True)
     item.update(vault_entry="myself/03-项目/" + Path(item["path"]).name,
                 link_policy="junction", vault_scope="documents", vault_subdirs=["agent", "任务"])
     workspace.registry_path.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
@@ -63,12 +64,14 @@ class DocumentEntryTests(unittest.TestCase):
         with self.assertRaisesRegex(UserError, "尚未接入"):
             project_uri(self.workspace, item["id"], "AGENTS.md")
         source = Path(project["directory"]) / "agent/STATUS.md"
+        source.write_text(f"---\nstatus: active\nproject_id: {item['id']}\n---\n# 状态原文\n", encoding="utf-8")
         missing = source.with_name("STATUS.saved")
         source.rename(missing)
         with self.assertRaisesRegex(UserError, "已移动或不存在"):
             project_uri(self.workspace, item["id"], "agent/STATUS.md")
         missing.rename(source)
         other = self.workspace.create("其他文档", "不打开其他项目", False, self.context)
+        (Path(other["directory"]) / "agent").mkdir(exist_ok=True)
         registry = self.workspace.registry()
         row = next(p for p in registry["projects"] if p["id"] == item["id"])
         row["vault_entry"] += "-wrong"

@@ -25,7 +25,7 @@ def require_vault(path: Path) -> None:
 def shortcut_project(workspace: ProjectWorkspace, identity: str) -> dict:
     require_vault(workspace.path("myself"))
     item = workspace.project(identity)
-    status = workspace.read(workspace.path(item["path"] + "/agent/STATUS.md"))
+    status = workspace.read(workspace.path(item["path"] + "/" + workspace.status_relative(item)))
     state = lifecycle_state(status)
     if field(status, "project_id") != identity or state not in STATES:
         raise UserError("项目状态或编号需要检查，请刷新项目。")
@@ -120,7 +120,7 @@ def project_uri(workspace: ProjectWorkspace, identity: str, relative: str) -> di
                     raise UserError("Obsidian 文档联接缺失或指向其他目录；不会打开错误的项目。")
         elif not linked(entry) or not entry.is_dir() or entry.resolve() != target.resolve():
             try:
-                status_path = workspace.path(item["path"] + "/agent/STATUS.md")
+                status_path = workspace.path(item["path"] + "/" + workspace.status_relative(item))
                 archived = lifecycle_state(workspace.read(status_path)) == "archived"
             except (OSError, UserError):
                 archived = False
@@ -180,7 +180,7 @@ def project_notes_uri(workspace: ProjectWorkspace, identity: str, vault_root: Pa
 
     if target is not None and not target.exists() and item.get("vault_entry"):
         try:
-            status_path = workspace.path(item["path"] + "/agent/STATUS.md")
+            status_path = workspace.path(item["path"] + "/" + workspace.status_relative(item))
             archived = lifecycle_state(workspace.read(status_path)) == "archived"
         except (OSError, UserError):
             archived = False

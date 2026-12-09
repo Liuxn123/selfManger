@@ -78,8 +78,11 @@ class ProjectWorkspaceTests(unittest.TestCase):
     def test_create_uses_one_status_task_log_source_and_never_reinitializes_existing(self):
         project = self.create()
         directory = Path(project["directory"])
-        self.assertTrue(all((directory / name).is_file() for name in MANAGEMENT_FILES if name not in OPTIONAL_MANAGEMENT_FILES))
-        self.assertEqual(field((directory / "agent/STATUS.md").read_text(encoding="utf-8"), "status"), "active")
+        for name in ("README.md", "AGENTS.md", "CLAUDE.md", "PLAN.md", "PROGRESS.md",
+                     ".agents/skills/project-workflow/SKILL.md", ".claude/skills/project-workflow/SKILL.md"):
+            self.assertTrue((directory / name).is_file(), name)
+        self.assertFalse((directory / "agent").exists())
+        self.assertEqual(field((directory / "PLAN.md").read_text(encoding="utf-8"), "status"), "active")
         self.assertFalse((directory / ".git").exists())
         self.assertFalse((directory / "src").exists())
         with self.assertRaises(UserError):
@@ -91,48 +94,46 @@ class ProjectWorkspaceTests(unittest.TestCase):
         project = self.create()
         directory = Path(project["directory"])
         (directory / "CLAUDE.md").write_text("# 用户自己的入口\n", encoding="utf-8")
-        (directory / "agent/MEMORY.md").unlink()
+        (directory / "PROGRESS.md").unlink()
         first = self.workspace.ensure_agent_framework(project["project_id"], self.context)
-        self.assertCountEqual(first["created"], ["agent/MEMORY.md"])
+        self.assertCountEqual(first["created"], ["PROGRESS.md"])
         self.assertEqual((directory / "CLAUDE.md").read_text(encoding="utf-8"), "# 用户自己的入口\n")
-        before = (directory / "agent/MEMORY.md").read_bytes()
+        before = (directory / "PROGRESS.md").read_bytes()
         second = self.workspace.ensure_agent_framework(project["project_id"], self.context)
         self.assertEqual(second["created"], [])
-        self.assertEqual((directory / "agent/MEMORY.md").read_bytes(), before)
+        self.assertEqual((directory / "PROGRESS.md").read_bytes(), before)
 
     def test_project_context_edit_uses_compare_and_swap(self):
         project = self.create()
         identity = project["project_id"]
-        path = Path(project["directory"]) / "agent/PROJECT.md"
+        path = Path(project["directory"]) / "AGENTS.md"
         original = path.read_text(encoding="utf-8")
         updated = original + "\n## Verified note\n\nKeep this decision.\n"
-        result = self.workspace.save_document(identity, "agent/PROJECT.md", updated, original, self.context)
+        result = self.workspace.save_document(identity, "AGENTS.md", updated, original, self.context)
         self.assertTrue(result["saved"])
         self.assertEqual(path.read_text(encoding="utf-8"), updated)
         with self.assertRaises(UserError):
-            self.workspace.save_document(identity, "agent/PROJECT.md", original, original, self.context)
+            self.workspace.save_document(identity, "AGENTS.md", original, original, self.context)
         path.unlink()
-        self.workspace.save_document(identity, "agent/PROJECT.md", updated, "", self.context)
+        self.workspace.save_document(identity, "AGENTS.md", updated, "", self.context)
         self.assertEqual(path.read_text(encoding="utf-8"), updated)
 
     def test_project_detail_files_collects_read_errors_and_optional_milestones(self):
         project = self.create()
         identity = project["project_id"]
-        task_path = Path(project["directory"]) / "agent/TASKS.md"
-        task_path.unlink()
-        (Path(project["directory"]) / "agent/MILESTONES.md").unlink()
-
+        directory = Path(project["directory"])
+        # Verify missing optional files in a v2 project do not block other documents.
+        (directory / "PROGRESS.md").unlink()
         report = self.workspace.project_detail_files(
-            identity, ("agent/STATUS.md", "agent/TASKS.md", "agent/HANDOFF.md"), self.context
+            identity, ("AGENTS.md", "PLAN.md", "PROGRESS.md"), self.context
         )
 
         self.assertEqual(len(report["documents"]), 3)
-        self.assertIn("项目", report["documents"][0]["text"])
-        self.assertEqual(report["documents"][1]["text"], "")
-        self.assertEqual(report["documents"][1]["path"], str(task_path))
-        self.assertIn("agent/TASKS.md", report["errors"][0])
-        self.assertEqual(report["milestones"]["text"], "")
-        self.assertFalse(report["milestones"]["exists"])
+        self.assertIn("Boundaries", report["documents"][0]["text"])
+        self.assertIn("里程碑", report["documents"][1]["text"])
+        self.assertEqual(report["documents"][2]["text"], "")
+        self.assertFalse(report["documents"][2]["exists"])
+        self.assertTrue(report["milestones"]["exists"])
         self.assertEqual(report["project_documents"]["documents"], [])
         self.assertEqual(report["notes"], [])
 
@@ -166,7 +167,7 @@ class ProjectWorkspaceTests(unittest.TestCase):
         self.assertFalse(result["moved"])
         self.assertEqual((archived / "payload.bin").read_bytes(), bytes(range(256)))
         self.assertTrue((archived / "空目录").is_dir())
-        self.assertEqual(field((archived / "agent/STATUS.md").read_text(encoding="utf-8"), "status"), "archived")
+        self.assertEqual(field((archived / "PLAN.md").read_text(encoding="utf-8"), "status"), "archived")
         self.assertEqual(self.workspace.registry_path.read_bytes(), registry_before)
         self.assertEqual(self.workspace.list_projects(self.context)["projects"][0]["state"], "archived")
         with self.assertRaises(UserError):
@@ -176,13 +177,13 @@ class ProjectWorkspaceTests(unittest.TestCase):
         self.assertEqual(resumed["path"], project["directory"])
         self.assertEqual(resumed["state"], "active")
         self.assertEqual(self.workspace.registry_path.read_bytes(), registry_before)
-        log = (directory / "agent/HANDOFF.md").read_text(encoding="utf-8")
+        log = (directory / "PROGRESS.md").read_text(encoding="utf-8")
         self.assertIn("第一次真实记录", log)
 
     def test_archive_resume_restores_prior_state_and_handles_legacy_or_invalid_metadata(self):
         for state in ("paused", "completed"):
             project = self.create(name=f"恢复{state}")
-            status_path = Path(project["directory"]) / "agent/STATUS.md"
+            status_path = Path(project["directory"]) / "PLAN.md"
             status_path.write_text(replace_state(status_path.read_text(encoding="utf-8"), state), encoding="utf-8")
 
             self.workspace.set_archived(project["project_id"], True, self.context)
@@ -195,13 +196,13 @@ class ProjectWorkspaceTests(unittest.TestCase):
             self.assertIsNone(optional_field(restored, "archived_from"))
 
         legacy = self.create(name="旧归档")
-        legacy_status = Path(legacy["directory"]) / "agent/STATUS.md"
+        legacy_status = Path(legacy["directory"]) / "PLAN.md"
         legacy_status.write_text(replace_state(legacy_status.read_text(encoding="utf-8"), "archived"), encoding="utf-8")
         self.workspace.set_archived(legacy["project_id"], False, self.context)
         self.assertEqual(field(legacy_status.read_text(encoding="utf-8"), "status"), "active")
 
         invalid = self.create(name="无效归档元数据")
-        invalid_status = Path(invalid["directory"]) / "agent/STATUS.md"
+        invalid_status = Path(invalid["directory"]) / "PLAN.md"
         malformed = replace_frontmatter_value(
             replace_state(invalid_status.read_text(encoding="utf-8"), "archived"),
             "archived_from", "unknown",
@@ -248,11 +249,11 @@ class ProjectWorkspaceTests(unittest.TestCase):
         index.write_text(index.read_text(encoding="utf-8") + "\n人工说明必须保留\n", encoding="utf-8")
         project = self.create()
         self.assertIn("人工说明必须保留", index.read_text(encoding="utf-8"))
-        original = self.workspace.document(project["project_id"], "agent/STATUS.md")["text"]
-        path = Path(project["directory"]) / "agent/STATUS.md"
+        original = self.workspace.document(project["project_id"], "PLAN.md")["text"]
+        path = Path(project["directory"]) / "PLAN.md"
         path.write_text(original + "\n其他助手的修改\n", encoding="utf-8")
         with self.assertRaises(UserError):
-            self.workspace.save_document(project["project_id"], "agent/STATUS.md", original, original, self.context)
+            self.workspace.save_document(project["project_id"], "PLAN.md", original, original, self.context)
         self.assertIn("其他助手的修改", path.read_text(encoding="utf-8"))
 
     def test_existing_manage_lock_and_path_traversal_are_rejected(self):
@@ -270,14 +271,41 @@ class ProjectWorkspaceTests(unittest.TestCase):
         item = self.workspace.project(project["project_id"])
         entry = self.root / item["vault_entry"]
         self.assertFalse(entry.is_symlink())
-        self.assertEqual((entry / "agent").resolve(), (Path(project["directory"]) / "agent").resolve())
+        self.assertEqual((entry / "任务").resolve(), (Path(project["directory"]) / "任务").resolve())
         result = self.workspace.set_archived(project["project_id"], True, self.context)
         self.assertFalse(entry.exists())
         self.assertEqual(Path(result["path"]), Path(project["directory"]))
         result = self.workspace.set_archived(project["project_id"], False, self.context)
-        self.assertEqual((entry / "agent").resolve(), (Path(result["path"]) / "agent").resolve())
+        self.assertEqual((entry / "任务").resolve(), (Path(result["path"]) / "任务").resolve())
 
 
+
+
+    def test_legacy_agent_dir_project_coexists_with_v2_project(self):
+        v2 = self.create("新版方案A项目")
+        legacy = self.create("老版Agent目录项目")
+        legacy_dir = Path(legacy["directory"])
+        # Convert legacy fixture to pre-v2 layout (agent/STATUS.md + agent/HANDOFF.md, no root PLAN.md).
+        (legacy_dir / "agent").mkdir()
+        (legacy_dir / "agent/STATUS.md").write_text(
+            (legacy_dir / "PLAN.md").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (legacy_dir / "agent/HANDOFF.md").write_text(
+            (legacy_dir / "PROGRESS.md").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (legacy_dir / "PLAN.md").unlink()
+        (legacy_dir / "PROGRESS.md").unlink()
+
+        listed = {row["id"]: row["state"] for row in self.workspace.list_projects(self.context)["projects"]}
+        self.assertEqual(listed[v2["project_id"]], "active")
+        self.assertEqual(listed[legacy["project_id"]], "active")
+        self.assertTrue(self.workspace.is_v2_project(self.workspace.project(v2["project_id"])))
+        self.assertFalse(self.workspace.is_v2_project(self.workspace.project(legacy["project_id"])))
+
+        self.workspace.set_archived(legacy["project_id"], True, self.context)
+        self.assertEqual(field((legacy_dir / "agent/STATUS.md").read_text(encoding="utf-8"), "status"), "archived")
+        self.workspace.set_archived(legacy["project_id"], False, self.context)
+        self.assertEqual(field((legacy_dir / "agent/STATUS.md").read_text(encoding="utf-8"), "status"), "active")
 
 
 if __name__ == "__main__":

@@ -101,7 +101,7 @@ class ProjectPromptDialog(QDialog):
         self.setWindowTitle("项目 AI 提示词")
         self.resize(720, 600)
         layout = QVBoxLayout(self)
-        hint = QLabel("复制接手提示词即可继续。需求留空时按 TASKS 顺序推进；新项目先核对规划并请你确认。")
+        hint = QLabel("复制极简接手提示词即可继续。需求留空时按 PLAN.md（或旧项目 TASKS.md）顺序推进；草案阶段先核对规划。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         shortcuts_row = QHBoxLayout()
@@ -122,7 +122,7 @@ class ProjectPromptDialog(QDialog):
         references = QHBoxLayout()
         references.addWidget(QLabel("补充参考"))
         self.references = {}
-        for caption, path in (("阶段里程碑", "agent/MILESTONES.md"), ("任务快照", "任务/项目任务.md")):
+        for caption, path in (("进展记录", "PROGRESS.md"), ("任务快照", "任务/项目任务.md")):
             control = QCheckBox(caption)
             control.setToolTip(path)
             control.toggled.connect(self.refresh_prompt)
@@ -915,7 +915,9 @@ class ProjectPage(QWidget):
             open_activity=self.show_project_activity,
             open_materials=lambda: self.documents.setCurrentWidget(self.project_material_page),
             open_document=self.open_project_document,
-            open_milestone_document=lambda: self.open_project_document("agent/MILESTONES.md"),
+            open_milestone_document=lambda: self.open_project_document(
+                self.workspace().milestones_relative(self.selected()) if self.selected() and self.workspace() else "PLAN.md"
+            ),
             edit_milestone=self.edit_milestone,
             toggle_milestone=self.set_milestone_status,
             change_task=self.change_overview_task,
@@ -1108,6 +1110,9 @@ class ProjectPage(QWidget):
             return
         original = self.project_context_originals.get(relative, "")
         workspace = self.workspace()
+        target_relative = relative
+        if workspace.is_v2_project(item):
+            target_relative = {"agent/PROJECT.md": "AGENTS.md", "agent/MEMORY.md": "PROGRESS.md"}.get(relative, relative)
         text = editor.toPlainText()
         def saved(_result):
             if self.selected() and self.selected()["id"] == item["id"]:
@@ -1116,7 +1121,7 @@ class ProjectPage(QWidget):
                 self.project_detail_cache.pop((str(workspace.root), item["id"]), None)
             QMessageBox.information(self, "已保存", "项目 Agent 上下文已保存。")
         self.submit("保存项目 Agent 上下文",
-                    lambda context: workspace.save_document(item["id"], relative, text, original, context),
+                    lambda context: workspace.save_document(item["id"], target_relative, text, original, context),
                     saved, persist_result=False)
 
     def ensure_agent_framework(self):
@@ -2019,7 +2024,7 @@ class ProjectPage(QWidget):
                 project["next_task"] = next_tasks.get(identity, {}).get("title", "")
                 if project["state"] == "active":
                     try:
-                        status = workspace.document(identity, "agent/STATUS.md")
+                        status = workspace.document(identity, workspace.status_relative(project))
                         phase = project_context(status["text"], project["state"])["phase"]
                         if phase != "进行中":
                             project["phase"] = phase
@@ -2392,17 +2397,27 @@ class ProjectPage(QWidget):
         item = self.selected()
         if not item:
             return
+        workspace = self.workspace()
+        item = self.selected()
         current_tab = self.documents.currentWidget()
         if current_tab is self.task_page:
             relative = "任务/项目任务.md"
         elif current_tab is self.agent_page:
             relative = self.agent_document_choice.currentData()
+            if workspace and item and workspace.is_v2_project(item):
+                relative = {
+                    "agent/STATUS.md": "PLAN.md",
+                    "agent/TASKS.md": "PLAN.md",
+                    "agent/HANDOFF.md": "PROGRESS.md",
+                    "agent/PROJECT.md": "AGENTS.md",
+                    "agent/MEMORY.md": "PROGRESS.md",
+                }.get(relative, relative)
         elif current_tab is self.project_material_page:
             relative = self.selected_project_file()
             if not relative.lower().endswith(".md"):
                 return
         else:
-            relative = "agent/STATUS.md"
+            relative = workspace.status_relative(item) if workspace and item else "PLAN.md"
         self.open_project_document(relative)
 
     def manage_obsidian_shortcuts(self):

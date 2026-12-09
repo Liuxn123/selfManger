@@ -117,6 +117,7 @@ class ProjectAIOrderingTests(unittest.TestCase):
         root = str(workspace.root.resolve())
         project = workspace.project(identity)
         ai_path = workspace.path(project["path"] + "/agent/TASKS-AI.md")
+        ai_path.parent.mkdir(exist_ok=True)
         store.set_setting("project_workspace", root)
         store.set_setting("workbench_root", str(self.root / "workbench"))
         titles = [f"{n:02d}、学习第{n:02d}课" for n in range(1, 34)]

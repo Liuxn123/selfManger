@@ -72,6 +72,7 @@ class HotpathDataTests(unittest.TestCase):
         foreign = self.store.add_planned_task({"title": "其他项目任务", "source": "ai", "project_id": "P-other",
                                                "project_root": str(self.root / "other")})
         path = Path(project["directory"]) / "agent/TASKS-AI.md"
+        path.parent.mkdir(exist_ok=True)
         text = _render("ai", [foreign])
         path.write_text(text, encoding="utf-8")
         with self.assertRaisesRegex(UserError, "不属于当前项目"):

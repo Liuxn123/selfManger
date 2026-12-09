@@ -62,15 +62,16 @@ class ProjectCompactTests(unittest.TestCase):
         workspace.set_project_info(identity, {"owner": "项目负责人", "priority": "medium", "end_date": "2026-11-30"},
                                    TaskContext(), description="构建轻量、可靠的个人文件管理工具。围绕文件同步、冲突处理与离线恢复，先完成桌面端核心流程，再逐步完善使用体验。")
         directory = workspace.path(workspace.project(identity)['path'])
-        milestone_path = directory / 'agent/MILESTONES.md'
-        milestone_path.write_text("# 阶段计划\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n| 已完成 | 明确目标与验收条件 | 2026-11-05 |\n| 进行中 | 桌面端核心流程 | 2026-11-20 |\n| 待开始 | 首轮使用与反馈 | 2026-11-30 |\n", encoding='utf-8')
+        milestone_path = directory / 'PLAN.md'
+        plan_front = milestone_path.read_text(encoding='utf-8').split('\n# ', 1)[0]
+        milestone_path.write_text(plan_front + "\n# 阶段计划\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n| 已完成 | 明确目标与验收条件 | 2026-11-05 |\n| 进行中 | 桌面端核心流程 | 2026-11-20 |\n| 待开始 | 首轮使用与反馈 | 2026-11-30 |\n", encoding='utf-8')
         materials = directory / '文档'
         materials.mkdir(exist_ok=True)
         (materials / '产品设计说明.md').write_text('# 产品设计说明\n核心流程与范围', encoding='utf-8')
         (materials / '阶段验收记录.md').write_text('# 阶段验收记录\n验证方式与待办', encoding='utf-8')
         for name in ('selfManger', 'DataAgent', '个人知识整理', '桌面工具集'):
             workspace.create(name, '隔离视觉夹具', False, TaskContext())
-        handoff = directory / 'agent/HANDOFF.md'
+        handoff = directory / 'PROGRESS.md'
         handoff.write_text('## 2026-11-09 — 完成同步策略评审\n明确本地文件优先级与冲突处理方式，下一步验证断网后的恢复流程。\n\n## 2026-11-08 — 桌面原型可用\n文件列表与项目入口完成首轮联调。', encoding='utf-8')
         page.preferred_project = identity
         page.refresh()
@@ -98,7 +99,7 @@ class ProjectCompactTests(unittest.TestCase):
         self.assertTrue(page.overview.add_milestone.isEnabled())
         with patch.object(page, "open_project_document") as opened:
             page.overview.open_milestone_document.click()
-            opened.assert_called_once_with("agent/MILESTONES.md")
+            opened.assert_called_once_with("PLAN.md")
         for theme, size in [('light', (1440, 960)), ('dark', (1440, 960)), ('narrow', (1024, 760))]:
             apply_theme(self.app, "light" if theme == "narrow" else theme)
             window.resize(*size)
@@ -234,16 +235,20 @@ class ProjectCompactTests(unittest.TestCase):
         def edit(dialog):
             self.settle(window)
             self.assertEqual(dialog.available.count(), 1)
+            initial_count = dialog.installed.count()
+            self.assertEqual(initial_count, 2)  # built-in project-workflow in .agents & .claude
             dialog.available.setCurrentRow(0)
             dialog.add_button.click()
             self.settle(window)
-            self.assertEqual(dialog.installed.count(), 2)
+            self.assertEqual(dialog.installed.count(), initial_count + 2)
             dialog.resize(720, 480)
             self.assertTrue(dialog.grab().save(str(evidence_root() / "project-skills.png")))
-            dialog.installed.setCurrentRow(0)
+            target_row = next(i for i in range(dialog.installed.count())
+                              if dialog.installed.item(i).text() == f".agents/skills/{source.name}")
+            dialog.installed.setCurrentRow(target_row)
             dialog.remove_button.click()
             self.settle(window)
-            self.assertEqual(dialog.installed.count(), 1)
+            self.assertEqual(dialog.installed.count(), initial_count + 1)
             dialog.reject()
             return dialog.result()
 
@@ -253,8 +258,9 @@ class ProjectCompactTests(unittest.TestCase):
              patch.object(ProjectSkillsDialog, "exec", edit), \
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             page.skills_button.click()
-        [remaining] = workspace.project_skills(identity, TaskContext())
-        self.assertTrue(remaining["relative"].startswith(".claude/skills/"))
+        custom_remaining = [s for s in workspace.project_skills(identity, TaskContext()) if s["name"] == source.name]
+        self.assertEqual(len(custom_remaining), 1)
+        self.assertTrue(custom_remaining[0]["relative"].startswith(".claude/skills/"))
 
     def test_overview_shows_all_eight_milestones(self):
         from PySide6.QtCore import QPoint
@@ -265,10 +271,11 @@ class ProjectCompactTests(unittest.TestCase):
         window, page, workspace, identity = self.seed()
         workspace.create_milestones_document(identity, TaskContext())
         directory = workspace.path(workspace.project(identity)['path'])
-        milestone_path = directory / 'agent/MILESTONES.md'
+        milestone_path = directory / 'PLAN.md'
+        plan_front = milestone_path.read_text(encoding='utf-8').split('\n# ', 1)[0]
         names = [f'阶段 {index + 1}：完成核心流程与验收记录' for index in range(8)]
         milestone_path.write_text(
-            '# 里程碑\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n' + ''.join(
+            plan_front + '\n# 里程碑\n\n| 状态 | 里程碑 | 目标日期 |\n|---|---|---|\n' + ''.join(
                 f'| {"已完成" if index < 5 else "待开始"} | {name} | 待定 |\n'
                 for index, name in enumerate(names)), encoding='utf-8')
         original = milestone_path.read_bytes()
@@ -300,7 +307,7 @@ class ProjectCompactTests(unittest.TestCase):
 
     def test_milestone_add_edit_conflict_and_one_archive_confirmation(self):
         window, page, workspace, identity = self.seed()
-        path = workspace.path(workspace.project(identity)["path"] + "/agent/MILESTONES.md")
+        path = workspace.path(workspace.project(identity)["path"] + "/PLAN.md")
         original = path.read_bytes()
 
         def save_title(title):

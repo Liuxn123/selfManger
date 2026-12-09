@@ -196,7 +196,7 @@ class UITests(unittest.TestCase):
         Path(note["path"]).write_text("# 外部编辑\n" + marker, encoding="utf-8")
         page.refresh_project_files_button.click()
         until(lambda: marker in page.project_file_preview.toPlainText())
-        status = Path(project["directory"]) / "agent/STATUS.md"
+        status = Path(project["directory"]) / "PLAN.md"
         replacement = status.with_suffix(".tmp")
         replacement.write_text(status.read_text(encoding="utf-8").replace("status: active", "status: paused"), encoding="utf-8")
         replacement.replace(status)

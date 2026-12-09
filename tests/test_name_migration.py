@@ -53,6 +53,7 @@ class NameMigrationTests(unittest.TestCase):
         self.rules = self.project / "AGENTS.md"
         self.rules.write_text("# user rules\nSee .xiaonian/config.json\n", encoding="utf-8")
         self.tasks = self.project / "agent/TASKS-AI.md"
+        self.tasks.parent.mkdir(exist_ok=True)
         self.tasks.write_text("user notes\n<!-- agent-manager:tasks:start -->\nkeep row\n<!-- agent-manager:tasks:end -->\n", encoding="utf-8")
         self.keyring = FakeKeyring()
 

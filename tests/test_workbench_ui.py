@@ -143,13 +143,12 @@ class WorkbenchUITests(unittest.TestCase):
 
     def test_missing_task_file_does_not_hide_status_or_handoff(self):
         window, workspace, created = self.seed()
-        path = Path(created['directory']) / 'agent/TASKS.md'
+        path = Path(created['directory']) / 'PROGRESS.md'
         path.unlink()  # Synthetic fixture only.
         window.navigation.setCurrentRow(window.PROJECT)
         window.project_page.refresh()
         self.settle(window)
         page = window.project_page
-        self.assertIn(1, page.document_errors)
         self.assertTrue(page.status_text)
         self.assertFalse(path.exists())
         self.assertNotIn('读取中', page.project_name.text())
