@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import subprocess
-import threading
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
-from selfManger.project_git import run_project_git_action, validate_project_repository_url
-from tests.support import TestDirectory
+from selfManger import project_git
+from selfManger.project_git import validate_project_repository_url
 
 
 class ProjectGitRemoteSafetyTests(unittest.TestCase):
@@ -35,39 +31,10 @@ class ProjectGitRemoteSafetyTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertFalse(validate_project_repository_url(value))
 
-    def test_init_rejects_insecure_registered_remote_before_git_mutation(self):
-        fixture = TestDirectory()
-        try:
-            temporary = fixture.name
-            with patch("selfManger.project_git.shutil.which", return_value="git"), \
-                 patch("selfManger.project_git.subprocess.run") as run:
-                result = run_project_git_action(
-                    temporary, "init", threading.Event(), registered_repository="http://example.com/repo.git"
-                )
-        finally:
-            fixture.cleanup()
-        self.assertFalse(result["ok"])
-        run.assert_not_called()
-
-    def test_fetch_rejects_http_remote_before_network_operation(self):
-        fixture = TestDirectory()
-        try:
-            temporary = fixture.name
-            (Path(temporary) / ".git").mkdir()
-            remote_names = subprocess.CompletedProcess([], 0, "origin\n", "")
-            remote_urls = subprocess.CompletedProcess([], 0,
-                "origin\thttp://example.com/repo.git (fetch)\n"
-                "origin\thttp://example.com/repo.git (push)\n", "")
-            with patch("selfManger.project_git.shutil.which", return_value="git"), \
-                 patch("selfManger.project_git._run_git_read", side_effect=[remote_names, remote_urls]) as read, \
-                 patch("selfManger.project_git.subprocess.run") as run:
-                result = run_project_git_action(temporary, "fetch", threading.Event(), token="secret")
-        finally:
-            fixture.cleanup()
-        self.assertFalse(result["ok"])
-        self.assertIn("HTTPS/SSH", result["message"])
-        self.assertEqual(read.call_count, 2)
-        run.assert_not_called()
+    def test_retired_git_scan_and_action_helpers_are_removed(self):
+        self.assertFalse(hasattr(project_git, "project_git_repositories"))
+        self.assertFalse(hasattr(project_git, "read_project_git_status"))
+        self.assertFalse(hasattr(project_git, "run_project_git_action"))
 
 
 if __name__ == "__main__":
