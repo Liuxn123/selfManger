@@ -39,7 +39,7 @@ class ProjectSkillsDialog(QDialog):
         self.add_button.setProperty("primary", True)
         self.add_button.clicked.connect(self.add_skill)
         source_tools.addWidget(self.add_button)
-        self.feedback = QLabel("安装到项目的 .agents/skills 与 .claude/skills。")
+        self.feedback = QLabel("安装到项目的 .agents/skills。")
         self.feedback.setWordWrap(True)
         layout.addWidget(self.feedback)
         footer = QHBoxLayout()
@@ -170,7 +170,7 @@ class ProjectSkillsDialog(QDialog):
             return
         relative = selected.data(Qt.ItemDataRole.UserRole)["relative"]
         if QMessageBox.question(self, "移除项目 Skill",
-                                f"移出 {relative}？\n副本会保存在项目的 .selfManger/removed-skills 中。"
+                                f"移出 {relative}？\n副本会保存在项目的 .agents/.removed-skills 中。"
                                 ) != QMessageBox.StandardButton.Yes:
             return
         def removed(report):

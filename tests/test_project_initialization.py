@@ -54,20 +54,19 @@ class InitializationTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.workspace.add_project_skill(identity, entry, self.context)
         self.assertEqual({item["relative"] for item in self.workspace.project_skills(identity, self.context)},
-                         {".agents/skills/project-workflow", ".claude/skills/project-workflow"})
+                         {".agents/skills/project-workflow"})
         installed = self.workspace.add_project_skill(identity, entry, self.context)
         self.assertEqual({item["relative"] for item in installed},
-                         {".agents/skills/project-workflow", ".claude/skills/project-workflow",
-                          ".agents/skills/skill-0", ".claude/skills/skill-0"})
+                         {".agents/skills/project-workflow", ".agents/skills/skill-0"})
         with self.assertRaisesRegex(UserError, "同名"):
             self.workspace.add_project_skill(identity, entry, self.context)
         edited = project / ".agents/skills/skill-0/SKILL.md"
         edited.write_text("用户编辑项目副本", encoding="utf-8")
         moved = self.workspace.remove_project_skill(identity, ".agents/skills/skill-0", self.context)
         self.assertEqual((Path(moved["path"]) / "SKILL.md").read_text(encoding="utf-8"), "用户编辑项目副本")
+        self.assertIn(".agents/.removed-skills", Path(moved["path"]).as_posix())
         self.assertEqual({item["relative"] for item in moved["skills"]},
-                         {".agents/skills/project-workflow", ".claude/skills/project-workflow",
-                          ".claude/skills/skill-0"})
+                         {".agents/skills/project-workflow"})
         self.assertEqual((Path(entry["path"]) / "SKILL.md").read_text(encoding="utf-8"), "skill 0")
 
     def test_creation_preserves_templates_and_copies_complete_skills(self):
@@ -90,18 +89,10 @@ class InitializationTests(unittest.TestCase):
                      "skills": [{"name": "skill-one", "path": str(skill), "agent": "existing-agent"}]}
         result = self.workspace.create("样例项目", "交付可核验结果", False, self.context, "sample", selection)
         project = Path(result["directory"])
-        config = json.loads((project / ".selfManger/config.json").read_text(encoding="utf-8"))
         rules = (project / "AGENTS.md").read_text(encoding="utf-8")
         self.assertTrue(rules.startswith(original_rules))
         self.assertIn("使用现有环境", rules)
-        self.assertEqual(config["project_id"], result["project_id"])
-        self.assertEqual(config["skills"][0]["loading"], "project-native")
-        self.assertEqual(config["project_type"], "通用项目")
-        location = config["skills"][0]["location"]
-        self.assertEqual(location["base"], "project")
-        copied = project / location["path"]
-        self.assertEqual(location["path"], ".agents/skills/skill-one")
-        self.assertEqual(config["skills"][0]["storage"], "copy")
+        copied = project / ".agents/skills/skill-one"
         self.assertNotEqual(copied.resolve(), skill.resolve())
         self.assertEqual((copied / "SKILL.md").read_bytes(), (skill / "SKILL.md").read_bytes())
         self.assertEqual((copied / "scripts/run.py").read_bytes(), (skill / "scripts/run.py").read_bytes())
@@ -110,11 +101,11 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual((skill / "SKILL.md").read_text(encoding="utf-8"), "# existing skill\n")
         self.assertEqual((templates / "AGENTS.md").read_text(encoding="utf-8"), original_rules)
         self.assertIn(result["project_id"], (project / "docs/开发说明.md").read_text(encoding="utf-8"))
-        self.assertFalse((project / ".selfManger/memory.md").exists())
+        self.assertFalse((project / ".selfManger").exists())
         self.assertFalse((project / ".codex").exists())
-        self.assertTrue((project / ".claude/skills/skill-one/SKILL.md").is_file())
+        self.assertFalse((project / ".claude").exists())
+        self.assertFalse((project / "CLAUDE.md").exists())
         self.assertTrue((project / ".agents/skills/project-workflow/SKILL.md").is_file())
-        self.assertTrue((project / "CLAUDE.md").is_file())
         self.assertTrue((project / "PLAN.md").is_file())
         self.assertTrue((project / "PROGRESS.md").is_file())
         self.assertFalse((project / "agent").exists())
@@ -127,7 +118,7 @@ class InitializationTests(unittest.TestCase):
         result = self.workspace.create("就绪项目", "交付目标原文", False, self.context)
         directory = Path(result["directory"])
         docs = {name: (directory / name).read_text(encoding="utf-8")
-                for name in ("AGENTS.md", "CLAUDE.md", "PLAN.md", "PROGRESS.md")}
+                for name in ("AGENTS.md", "PLAN.md", "PROGRESS.md")}
         self.assertIn("## Commands", docs["AGENTS.md"])
         self.assertIn("## Architecture", docs["AGENTS.md"])
         self.assertIn("## Boundaries", docs["AGENTS.md"])
@@ -135,14 +126,15 @@ class InitializationTests(unittest.TestCase):
         self.assertIn("交付目标原文", docs["AGENTS.md"])
         self.assertIn("待补", docs["AGENTS.md"])
         self.assertLessEqual(len(docs["AGENTS.md"].splitlines()), 60)
-        self.assertIn("@AGENTS.md", docs["CLAUDE.md"])
+        self.assertFalse((directory / "CLAUDE.md").exists())
+        self.assertFalse((directory / ".selfManger").exists())
+        self.assertFalse((directory / ".claude").exists())
         self.assertIn("- **当前阶段**：刚创建", docs["PLAN.md"])
         self.assertIn("- **规划状态**：草案", docs["PLAN.md"])
         self.assertIn("T-001", docs["PLAN.md"])
         self.assertEqual(milestone_rows(docs["PLAN.md"]), [])
         self.assertIn("project-workflow", docs["PROGRESS.md"])
         self.assertTrue((directory / ".agents/skills/project-workflow/SKILL.md").is_file())
-        self.assertTrue((directory / ".claude/skills/project-workflow/SKILL.md").is_file())
         for name, text in docs.items():
             self.assertNotIn("{{", text, name)
         prompt = project_prompt("就绪项目", result["project_id"], str(directory))
@@ -201,11 +193,8 @@ class InitializationTests(unittest.TestCase):
         result = self.workspace.create("配置样例", "验收配置落盘", False, self.context,
             initialization={"project_type": "Python", "technology_stack": "Python 3.12, PySide6"})
         project = Path(result["directory"])
-        config = json.loads((project / ".selfManger/config.json").read_text(encoding="utf-8"))
         agents = (project / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(config["project_type"], "Python")
-        self.assertEqual(config["technology_stack"], "Python 3.12, PySide6")
-        self.assertIn("Python 3.12, PySide6", agents)
+        self.assertIn("Python / Python 3.12, PySide6", agents)
         self.assertTrue((project / "code/src").is_dir())
         self.assertTrue((project / "code/tests").is_dir())
         self.assertTrue((project / "code/scripts").is_dir())
@@ -215,6 +204,7 @@ class InitializationTests(unittest.TestCase):
         self.assertTrue((project / "任务/项目任务.md").is_file())
         self.assertFalse((project / "数据").exists())
         self.assertFalse((project / "agent").exists())
+        self.assertFalse((project / ".selfManger").exists())
 
     def test_project_type_profiles_and_vault_scope_are_explicit(self):
         cases = {
@@ -294,7 +284,7 @@ class InitializationTests(unittest.TestCase):
 
     def test_default_creation_and_duplicate_creation_preserve_config(self):
         result = self.workspace.create("default", "goal", False, self.context, "default")
-        path = Path(result["directory"]) / ".selfManger/config.json"
+        path = Path(result["directory"]) / "AGENTS.md"
         original = path.read_bytes()
         with self.assertRaises(UserError):
             self.workspace.create("default", "goal", False, self.context, "default")

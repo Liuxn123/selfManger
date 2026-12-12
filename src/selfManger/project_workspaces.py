@@ -941,7 +941,7 @@ class ProjectWorkspace:
             if relative not in {entry["relative"] for entry in self.project_skills(identity, context)}:
                 raise UserError("项目 Skill 已发生变化，请刷新后重试。")
             source = self.path(item["path"] + "/" + relative)
-            removed = self.path(item["path"] + "/.selfManger/removed-skills/" + uuid4().hex)
+            removed = self.path(item["path"] + "/.agents/.removed-skills/" + uuid4().hex)
             context.checkpoint()
             removed.mkdir(parents=True, exist_ok=False)
             target = removed / source.name
@@ -1325,9 +1325,9 @@ class ProjectWorkspace:
             target.mkdir()
             for directory in (*layout["management_directories"], *selection["project_directories"]):
                 self.path(relative + "/" + directory).mkdir(parents=True, exist_ok=True)
-            for filename in ("AGENTS.md", "CLAUDE.md", "PLAN.md", "PROGRESS.md"):
+            for filename in ("AGENTS.md", "PLAN.md", "PROGRESS.md"):
                 existing = self.path("agent/templates/" + filename)
-                use_entry_template = filename in {"AGENTS.md", "CLAUDE.md"} and existing.is_file()
+                use_entry_template = filename == "AGENTS.md" and existing.is_file()
                 text = self.read(existing) if use_entry_template else default_template(filename)
                 if filename == "AGENTS.md" and not any(heading in text for heading in (
                         "## Boundaries", "## AI 任务接续与动态汇报", "## 项目协作约定")):
@@ -1558,8 +1558,8 @@ class ProjectWorkspace:
             if lifecycle_state(status_text) == "archived":
                 raise UserError("请先重新启用归档项目。")
             v2 = self.is_v2_project(item)
-            targets = (("AGENTS.md", "CLAUDE.md", "PLAN.md", "PROGRESS.md")
-                       if v2 else ("AGENTS.md", "CLAUDE.md", "agent/PROJECT.md", "agent/MEMORY.md"))
+            targets = (("AGENTS.md", "PLAN.md", "PROGRESS.md")
+                       if v2 else ("AGENTS.md", "agent/PROJECT.md", "agent/MEMORY.md"))
             created = []
             for relative in targets:
                 context.checkpoint()

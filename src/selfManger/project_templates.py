@@ -1,4 +1,4 @@
-"""Minimal Agent-native project templates (2026-12-v2): AGENTS.md + CLAUDE.md + PLAN.md + PROGRESS.md + Skill."""
+"""Minimal Agent-native project templates (2026-12-v2): AGENTS.md + PLAN.md + PROGRESS.md + Skill."""
 from __future__ import annotations
 
 BUILTIN_WORKFLOW_SKILL_NAME = "project-workflow"
@@ -95,7 +95,7 @@ DOCUMENT_BODIES = {
 ## {{DATE}} — 项目初始化
 
 - 创建目录：{{CREATED_DIRECTORIES}}
-- 初始文件：`AGENTS.md`、`CLAUDE.md`、`PLAN.md`、`PROGRESS.md`、内置技能 `project-workflow`
+- 初始文件：`AGENTS.md`、`PLAN.md`、`PROGRESS.md`、内置技能 `project-workflow`
 - 复制 Skills：{{COPIED_SKILLS}}
 - 待办：按 `PLAN.md` 的 `T-001` 核对目标并确认规划
 """,

@@ -13,7 +13,7 @@ from .domain import UserError
 MAX_SKILL_BYTES = 100 * 1024 * 1024
 MAX_TOTAL_BYTES = 250 * 1024 * 1024
 MAX_SKILL_FILES = 5000
-PROJECT_SKILL_ROOTS = (".agents/skills", ".claude/skills")
+PROJECT_SKILL_ROOTS = (".agents/skills",)
 
 
 def _linked(path):

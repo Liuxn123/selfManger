@@ -257,40 +257,11 @@ def initialization_files(selection: dict, directory: Path, replacements: dict[st
         return re.sub(r"\{\{(NAME|ID|GOAL|DATE)\}\}", lambda m: replacements[m[1]], text)
 
     template_files = template_file_destinations(selection, layout or DEFAULT_PROJECT_LAYOUT)
-    config = {"schema_version": 1, "project_id": replacements["ID"],
-              "project_type": selection["project_type"], "technology_stack": selection["technology_stack"],
-              "project_profile": selection["project_profile"],
-              "project_directories": selection["project_directories"],
-              "vault_subdirs": selection["vault_subdirs"],
-              "template": {"id": selection["template"]["id"], "name": selection["template"]["name"],
-                           "files": list(template_files)},
-              "rules": {"path": "AGENTS.md"}, "skills": []}
-    lines = ["# 项目创建资源", "", "选中的 Skills 安装到项目级 Agent Skills 发现目录。复制不会修改原有技能或全局 Agent 配置。",
-             "Codex 从 AGENTS.md 与 .agents/skills 接入；Claude Code 从 CLAUDE.md 导入共享规则并发现 .claude/skills。其他 Agent 请手动指定文件或使用已有规则配置。",
-             "项目技能副本可随项目迁移；技能来源记录迁移后请核对。", "", "## 项目 Skills 副本", ""]
-    for kind in ("skills",):
-        for entry in selection[kind]:
-            record = {key: entry[key] for key in ("id", "name", "agent") if entry[key]}
-            record["location"] = _location(entry["path"], directory)
-            if kind == "skills":
-                record["source"] = record["location"]
-                record["location"] = {"base": "project", "path": skill_destination(entry)}
-                record["storage"] = "copy"
-                record["loading"] = "project-native"
-                record["discovery"] = [".agents/skills", ".claude/skills"]
-            config[kind].append(record)
-            location = record["location"].get("path", "")
-            lines.append(f"- {entry['name']}：`{location}`；同步安装到 Codex `.agents/skills` 与 Claude Code `.claude/skills` 项目目录，按任务需要加载，不自动执行技能脚本。")
-        if not selection[kind]:
-            lines.append("未选择。")
     files = {path: render(text) for path, text in template_files.items()}
-    files[".selfManger/config.json"] = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
-    files[".selfManger/RESOURCES.md"] = "\n".join(lines) + "\n"
     from .project_templates import BUILTIN_WORKFLOW_SKILL, BUILTIN_WORKFLOW_SKILL_NAME
     selected_skill_names = {skill_destination(entry).casefold() for entry in selection["skills"]}
     if BUILTIN_WORKFLOW_SKILL_NAME.casefold() not in selected_skill_names:
         files[f".agents/skills/{BUILTIN_WORKFLOW_SKILL_NAME}/SKILL.md"] = BUILTIN_WORKFLOW_SKILL
-        files[f".claude/skills/{BUILTIN_WORKFLOW_SKILL_NAME}/SKILL.md"] = BUILTIN_WORKFLOW_SKILL
     from .project_task_backup import render_project_task_backup
     files["任务/项目任务.md"] = render_project_task_backup(replacements["ID"], replacements["NAME"], [])
     parts = []

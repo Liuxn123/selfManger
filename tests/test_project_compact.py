@@ -236,11 +236,11 @@ class ProjectCompactTests(unittest.TestCase):
             self.settle(window)
             self.assertEqual(dialog.available.count(), 1)
             initial_count = dialog.installed.count()
-            self.assertEqual(initial_count, 2)  # built-in project-workflow in .agents & .claude
+            self.assertEqual(initial_count, 1)  # built-in project-workflow in .agents/skills
             dialog.available.setCurrentRow(0)
             dialog.add_button.click()
             self.settle(window)
-            self.assertEqual(dialog.installed.count(), initial_count + 2)
+            self.assertEqual(dialog.installed.count(), initial_count + 1)
             dialog.resize(720, 480)
             self.assertTrue(dialog.grab().save(str(evidence_root() / "project-skills.png")))
             target_row = next(i for i in range(dialog.installed.count())
@@ -248,7 +248,7 @@ class ProjectCompactTests(unittest.TestCase):
             dialog.installed.setCurrentRow(target_row)
             dialog.remove_button.click()
             self.settle(window)
-            self.assertEqual(dialog.installed.count(), initial_count + 1)
+            self.assertEqual(dialog.installed.count(), initial_count)
             dialog.reject()
             return dialog.result()
 
@@ -259,8 +259,7 @@ class ProjectCompactTests(unittest.TestCase):
              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             page.skills_button.click()
         custom_remaining = [s for s in workspace.project_skills(identity, TaskContext()) if s["name"] == source.name]
-        self.assertEqual(len(custom_remaining), 1)
-        self.assertTrue(custom_remaining[0]["relative"].startswith(".claude/skills/"))
+        self.assertEqual(custom_remaining, [])
 
     def test_overview_shows_all_eight_milestones(self):
         from PySide6.QtCore import QPoint

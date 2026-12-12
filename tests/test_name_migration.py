@@ -49,7 +49,8 @@ class NameMigrationTests(unittest.TestCase):
         self.workspace.initialize(TaskContext())
         item = self.workspace.create("fixture", "goal", False, TaskContext(), "fixture")
         self.project = Path(item["directory"])
-        (self.project / ".selfManger").rename(self.project / ".xiaonian")
+        (self.project / ".xiaonian").mkdir()
+        (self.project / ".xiaonian/config.json").write_text('{"schema_version": 1}\n', encoding="utf-8")
         self.rules = self.project / "AGENTS.md"
         self.rules.write_text("# user rules\nSee .xiaonian/config.json\n", encoding="utf-8")
         self.tasks = self.project / "agent/TASKS-AI.md"

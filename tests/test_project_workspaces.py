@@ -78,10 +78,13 @@ class ProjectWorkspaceTests(unittest.TestCase):
     def test_create_uses_one_status_task_log_source_and_never_reinitializes_existing(self):
         project = self.create()
         directory = Path(project["directory"])
-        for name in ("README.md", "AGENTS.md", "CLAUDE.md", "PLAN.md", "PROGRESS.md",
-                     ".agents/skills/project-workflow/SKILL.md", ".claude/skills/project-workflow/SKILL.md"):
+        for name in ("README.md", "AGENTS.md", "PLAN.md", "PROGRESS.md",
+                     ".agents/skills/project-workflow/SKILL.md"):
             self.assertTrue((directory / name).is_file(), name)
         self.assertFalse((directory / "agent").exists())
+        self.assertFalse((directory / ".selfManger").exists())
+        self.assertFalse((directory / "CLAUDE.md").exists())
+        self.assertFalse((directory / ".claude").exists())
         self.assertEqual(field((directory / "PLAN.md").read_text(encoding="utf-8"), "status"), "active")
         self.assertFalse((directory / ".git").exists())
         self.assertFalse((directory / "src").exists())
@@ -93,11 +96,11 @@ class ProjectWorkspaceTests(unittest.TestCase):
     def test_existing_project_framework_repair_only_creates_missing_files(self):
         project = self.create()
         directory = Path(project["directory"])
-        (directory / "CLAUDE.md").write_text("# 用户自己的入口\n", encoding="utf-8")
+        (directory / "AGENTS.md").write_text("# 用户自己的入口\n", encoding="utf-8")
         (directory / "PROGRESS.md").unlink()
         first = self.workspace.ensure_agent_framework(project["project_id"], self.context)
         self.assertCountEqual(first["created"], ["PROGRESS.md"])
-        self.assertEqual((directory / "CLAUDE.md").read_text(encoding="utf-8"), "# 用户自己的入口\n")
+        self.assertEqual((directory / "AGENTS.md").read_text(encoding="utf-8"), "# 用户自己的入口\n")
         before = (directory / "PROGRESS.md").read_bytes()
         second = self.workspace.ensure_agent_framework(project["project_id"], self.context)
         self.assertEqual(second["created"], [])
