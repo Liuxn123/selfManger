@@ -110,6 +110,31 @@ selfManger/
 
 测试使用标准库 `unittest`，GUI 需要已安装的 PySide6，默认 `QT_QPA_PLATFORM=offscreen`。`SELFMANGER_TEST_ROOT` 可选：运行器默认设为本轮输出下的 `fixtures/`；直接运行时辅助函数回退系统临时目录。需要指定可写位置时，先设置 `$env:SELFMANGER_TEST_ROOT = (Join-Path $PWD 'qa/test-fixtures')` 并创建该目录。隔离目录继承父目录权限，仅写虚构资料，不修改系统 ACL。权限或符号链接能力仍受宿主约束，遇到失败先看完整日志；不能把环境失败当作业务通过。`--output` 必须是尚不存在的目录，避免覆盖上一轮证据。
 
+## 外部 Agent 接入（本地 CLI 与 MCP Server）
+
+selfManger 提供零额外依赖的本地受控桥接层（`agent_bridge.py`），使外部 Agent（Antigravity、Claude Code、Codex、Cursor 等）可以直接读写 SQLite 中的今日行动、长期计划、项目任务与周/月复盘，并在修改项目任务后自动刷新单向快照 `任务/项目任务.md`：
+
+```powershell
+# 本地 CLI（加 --json 输出结构化结果；默认遵循本机配置或 SELFMANGER_DATA_DIR）
+.venv\Scripts\python.exe -m selfManger.cli today
+.venv\Scripts\python.exe -m selfManger.cli projects --json
+.venv\Scripts\python.exe -m selfManger.cli add-task P-2026-010 "补齐集成测试" --due 2026-12-31
+.venv\Scripts\python.exe -m selfManger.cli status <task_id> done
+```
+
+标准 stdio MCP Server（兼容 NDJSON 与 `Content-Length` 帧，暴露 `list_today_actions`、`list_plans`、`list_projects`、`get_project_overview`、`list_project_tasks`、`create_action`、`create_project_task`、`set_task_status`、`save_review_draft` 共 9 个受控工具）：
+
+```json
+{
+  "mcpServers": {
+    "selfManger": {
+      "command": "<你的仓库路径>/selfManger/.venv/Scripts/python.exe",
+      "args": ["-m", "selfManger.mcp_server"]
+    }
+  }
+}
+```
+
 ## 文档
 
 - [分模块使用说明](src/selfManger/assets/docs/USER_GUIDE.md)
